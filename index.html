@@ -213,7 +213,7 @@
       </section>
 
       <!-- Main Center Area (switches between Timed Mode and No-Time Mode) -->
-      <section id="timerArea" class="flex-1 min-h-[180px] bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-col items-center justify-center select-none transition-colors shadow-sm">
+      <section id="timerArea" class="flex-[1.05] min-h-[165px] bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-col items-center justify-center select-none transition-colors shadow-sm">
         <!-- Timed Mode UI -->
         <div id="timedCenterUI" class="w-full h-full flex flex-col items-center justify-center cursor-pointer">
           <div id="stateLabel" class="text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] mb-1.5">
@@ -272,10 +272,10 @@
       </section>
 
       <!-- Bottom Row: Trend Chart + Cube Net -->
-      <section class="shrink-0 grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+      <section class="flex-1 min-h-[220px] lg:max-h-[300px] grid grid-cols-1 sm:grid-cols-12 gap-2.5">
         <!-- Trend Chart -->
-        <div id="chartCard" class="sm:col-span-12 bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5 flex flex-col shadow-sm">
-          <div class="flex flex-wrap items-center justify-between mb-1 gap-1.5">
+        <div id="chartCard" class="sm:col-span-12 min-h-0 bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5 flex flex-col shadow-sm">
+          <div class="shrink-0 flex flex-wrap items-center justify-between mb-1.5 gap-1.5">
             <div class="flex flex-wrap items-center gap-1.5">
               <h2 id="chartTitle" class="text-xs font-semibold">グラフ</h2>
               <div id="chartViewTabs" class="flex flex-wrap items-center gap-0.5 bg-[var(--background)] border border-[var(--border)] rounded-md p-0.5 text-[11px]">
@@ -288,10 +288,10 @@
                 表示: インスペクション
               </button>
             </div>
-            <span id="chartLegend" class="text-[11px] font-medium flex flex-wrap items-center gap-2"></span>
+            <span id="chartLegend" class="text-[11px] font-medium flex flex-wrap items-center gap-1.5"></span>
           </div>
-          <div class="flex-1 flex items-center justify-center">
-            <svg id="trendChart" viewBox="0 0 360 120" class="w-full h-[120px] overflow-visible"></svg>
+          <div class="flex-1 min-h-[175px] flex items-center justify-center">
+            <svg id="trendChart" viewBox="0 0 640 190" class="w-full h-full overflow-visible"></svg>
           </div>
         </div>
 
@@ -604,6 +604,8 @@
     const SCRAMBLE_LENGTH = 12;
     let showNet = false;
     let chartView = "hm"; // "hm" | "rate" | "ao" | "dist"
+    const DEFAULT_HIDDEN_CHART_SERIES = ["hm5", "hm50"];
+    const hiddenChartSeries = new Set(DEFAULT_HIDDEN_CHART_SERIES);
 
     // DOM Elements
     const inspectionModeEl = document.getElementById("inspectionMode");
@@ -769,6 +771,22 @@
         if (s.chartView && ["hm", "rate", "ao", "dist"].includes(s.chartView)) {
           chartView = s.chartView;
         }
+        if (Array.isArray(s.hiddenChartSeries)) {
+          hiddenChartSeries.clear();
+          for (const k of s.hiddenChartSeries) {
+            if (typeof k === "string") hiddenChartSeries.add(k);
+          }
+          const groups = [
+            { keys: ["hm5", "hm12", "hm50"], fallback: "hm12" },
+            { keys: ["r12", "r25"], fallback: "r12" },
+            { keys: ["ao5", "ao12", "ao50"], fallback: "ao12" }
+          ];
+          for (const g of groups) {
+            if (g.keys.every((k) => hiddenChartSeries.has(k))) {
+              hiddenChartSeries.delete(g.fallback);
+            }
+          }
+        }
       } catch (_) {}
 
       try {
@@ -809,7 +827,8 @@
         centerAlignMode: centerAlignModeEl.value,
         soundEnabled,
         showNet,
-        chartView
+        chartView,
+        hiddenChartSeries: [...hiddenChartSeries]
       });
     }
 
@@ -1571,15 +1590,24 @@
       return isTimeHiddenAll() ? "rate" : chartView;
     }
 
-    function getChartWidth(svg) {
+    function getChartSize(svg) {
       const cw = svg && svg.clientWidth ? Math.round(svg.clientWidth) : 640;
-      return Math.max(360, cw);
+      const ch = svg && svg.clientHeight ? Math.round(svg.clientHeight) : 190;
+      return { W: Math.max(360, cw), H: Math.max(140, ch) };
     }
 
     function setChartMessage(svg, msg) {
-      const W = getChartWidth(svg);
-      svg.setAttribute("viewBox", `0 0 ${W} 120`);
-      svg.innerHTML = `<text x="${(W / 2).toFixed(1)}" y="64" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">${msg}</text>`;
+      const { W, H } = getChartSize(svg);
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svg.innerHTML = `<text x="${(W / 2).toFixed(1)}" y="${(H / 2 + 4).toFixed(1)}" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">${msg}</text>`;
+    }
+
+    function legendBtnHtml(key, colorClass, label) {
+      const off = hiddenChartSeries.has(key);
+      const stateCls = off
+        ? "opacity-40 border-transparent hover:opacity-75 hover:border-[var(--border)]"
+        : "bg-[var(--background)] border-[var(--border)] font-semibold";
+      return `<button type="button" data-series-key="${key}" aria-pressed="${!off}" class="${colorClass} px-1.5 py-0.5 rounded border text-[11px] leading-none cursor-pointer transition ${stateCls}" title="クリックで表示切替">${label}</button>`;
     }
 
     function updateChartHeader() {
@@ -1605,15 +1633,43 @@
 
       if (chartLegendEl) {
         if (activeView === "hm") {
-          chartLegendEl.innerHTML = `<span class="text-[var(--chart-1)]">― HM5</span><span class="text-[var(--chart-2)]">― HM12</span><span class="text-[var(--success)]">― HM50</span>`;
+          chartLegendEl.innerHTML =
+            legendBtnHtml("hm12", "text-[var(--chart-2)]", "― HM12") +
+            legendBtnHtml("hm50", "text-[var(--success)]", "― HM50") +
+            legendBtnHtml("hm5", "text-[var(--chart-1)]", "― HM5");
         } else if (activeView === "rate") {
-          chartLegendEl.innerHTML = `<span class="text-[var(--chart-2)]">― 直近12回</span><span class="text-[var(--success)]">― 直近25回</span><span class="text-[var(--muted-foreground)]">┄ 90%</span>`;
+          chartLegendEl.innerHTML =
+            legendBtnHtml("r12", "text-[var(--chart-2)]", "― 直近12回") +
+            legendBtnHtml("r25", "text-[var(--success)]", "― 直近25回") +
+            `<span class="text-[var(--muted-foreground)] px-1">┄ 90%</span>`;
         } else if (activeView === "ao") {
-          chartLegendEl.innerHTML = `<span class="text-[var(--chart-1)]">― Ao5</span><span class="text-[var(--chart-2)]">― Ao12</span><span class="text-[var(--success)]">― Ao50</span>`;
+          chartLegendEl.innerHTML =
+            legendBtnHtml("ao5", "text-[var(--chart-1)]", "― Ao5") +
+            legendBtnHtml("ao12", "text-[var(--chart-2)]", "― Ao12") +
+            legendBtnHtml("ao50", "text-[var(--success)]", "― Ao50");
         } else {
           chartLegendEl.innerHTML = `<span class="text-[var(--chart-1)]">■ 成功</span><span class="text-[var(--error)]">■ DNF</span>`;
         }
       }
+    }
+
+    if (chartLegendEl) {
+      chartLegendEl.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-series-key]");
+        if (!btn) return;
+        btn.blur();
+        const key = btn.dataset.seriesKey;
+        const allKeys = [...chartLegendEl.querySelectorAll("button[data-series-key]")].map((b) => b.dataset.seriesKey);
+        if (hiddenChartSeries.has(key)) {
+          hiddenChartSeries.delete(key);
+        } else {
+          const remaining = allKeys.filter((k) => !hiddenChartSeries.has(k) && k !== key);
+          if (remaining.length === 0) return; // keep at least 1 series visible
+          hiddenChartSeries.add(key);
+        }
+        saveSettings();
+        renderChart();
+      });
     }
 
     if (chartViewTabsEl) {
@@ -1642,13 +1698,16 @@
       }
     }
 
-    let lastChartSvgWidth = 0;
+    let lastChartSvgW = 0;
+    let lastChartSvgH = 0;
     const trendChartEl = document.getElementById("trendChart");
     if (trendChartEl && typeof ResizeObserver !== "undefined") {
       new ResizeObserver(() => {
         const w = Math.round(trendChartEl.clientWidth);
-        if (w > 0 && Math.abs(w - lastChartSvgWidth) >= 4) {
-          lastChartSvgWidth = w;
+        const h = Math.round(trendChartEl.clientHeight);
+        if (w > 0 && h > 0 && (Math.abs(w - lastChartSvgW) >= 4 || Math.abs(h - lastChartSvgH) >= 4)) {
+          lastChartSvgW = w;
+          lastChartSvgH = h;
           renderChart();
         }
       }).observe(trendChartEl);
@@ -1660,8 +1719,17 @@
       return valid.reduce((acc, v) => acc + v, 0) / valid.length;
     }
 
+    function quantileSorted(sortedArr, q) {
+      const pos = (sortedArr.length - 1) * q;
+      const lo = Math.floor(pos);
+      const hi = Math.ceil(pos);
+      if (lo === hi) return sortedArr[lo];
+      return sortedArr[lo] + (sortedArr[hi] - sortedArr[lo]) * (pos - lo);
+    }
+
     function drawTrendSeriesSvg(svg, seriesSpecs, options = {}) {
-      const allPts = seriesSpecs.flatMap((s) => s.pts);
+      const visibleSpecs = seriesSpecs.filter((s) => !s.key || !hiddenChartSeries.has(s.key));
+      const allPts = visibleSpecs.flatMap((s) => s.pts);
       const finiteVals = allPts.map((p) => p.val).filter((v) => v !== Infinity && v != null);
 
       if (allPts.length < 2 || finiteVals.length === 0) {
@@ -1669,7 +1737,8 @@
         return;
       }
 
-      const W = getChartWidth(svg), H = 120, padL = 38, padR = 12, padT = 10, padB = 14;
+      const { W, H } = getChartSize(svg);
+      const padL = 40, padR = 14, padT = 16, padB = 18;
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
@@ -1678,14 +1747,32 @@
       if (options.fixedRange) {
         ({ yMin, yMax, step } = options.fixedRange);
       } else {
-        const minV = Math.min(...finiteVals);
-        const maxV = Math.max(...finiteVals);
+        const sortedVals = [...finiteVals].sort((a, b) => a - b);
+        const minV = sortedVals[0];
+        const maxV = sortedVals[sortedVals.length - 1];
+        let scaleMax = maxV;
+
+        // Prevent occasional short-window DNF spikes (e.g. HM5 jumping to 100s+) from squashing the main trend
+        if (options.robustScale && sortedVals.length >= 10) {
+          const p92 = quantileSorted(sortedVals, 0.92);
+          const anchorVals = visibleSpecs
+            .filter((s) => s.anchor)
+            .flatMap((s) => s.pts.map((p) => p.val))
+            .filter((v) => v !== Infinity && v != null);
+          const anchorMax = anchorVals.length > 0 ? Math.max(...anchorVals) : 0;
+          const robustCap = Math.max(p92 * 1.12, anchorMax * 1.15);
+          if (robustCap > minV && maxV > robustCap * 1.18) {
+            scaleMax = robustCap;
+          }
+        }
+
         const stepCandidates = [200, 500, 1000, 2000, 5000, 10000, 15000, 20000, 30000, 60000];
-        const rawSpan = Math.max(400, maxV - minV);
-        const targetStep = rawSpan / 3;
+        const desiredTicks = H >= 170 ? 4 : 3;
+        const rawSpan = Math.max(400, scaleMax - minV);
+        const targetStep = rawSpan / desiredTicks;
         step = stepCandidates.find((c) => c >= targetStep) || Math.ceil(targetStep / 60000) * 60000;
         yMin = Math.max(0, Math.floor(minV / step) * step);
-        yMax = Math.ceil(maxV / step) * step;
+        yMax = Math.ceil(scaleMax / step) * step;
         if (yMax <= yMin) yMax = yMin + step;
       }
 
@@ -1695,27 +1782,43 @@
       const xOf = (i) => padL + ((i - minIdx) / idxSpan) * plotW;
       const yOf = (v) => padT + plotH - ((v - yMin) / (yMax - yMin)) * plotH;
 
-      let html = "";
+      let html = `<defs><clipPath id="trendPlotClip"><rect x="${padL - 2}" y="${padT - 2}" width="${plotW + 4}" height="${plotH + 4}" /></clipPath></defs>`;
       for (let v = yMin; v <= yMax + 1e-6; v += step) {
         const y = yOf(v);
         const label = options.yUnit === "%"
           ? `${Math.round(v)}%`
           : (step < 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v / 1000)}s`);
         html += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1" />`;
-        html += `<text x="${padL - 5}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">${label}</text>`;
+        html += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">${label}</text>`;
       }
 
       if (Array.isArray(options.targetLines)) {
         for (const tl of options.targetLines) {
-          const y = yOf(tl.val);
-          html += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${tl.color}" stroke-dasharray="5 3" stroke-width="1.2" opacity="0.65" />`;
+          if (tl.val >= yMin && tl.val <= yMax) {
+            const y = yOf(tl.val);
+            html += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="${tl.color}" stroke-dasharray="5 3" stroke-width="1.2" opacity="0.65" />`;
+          }
         }
       }
 
-      html += `<text x="${padL}" y="${H - 2}" text-anchor="start" fill="var(--muted-foreground)" font-size="10">#${minIdx + 1}</text>`;
-      html += `<text x="${W - padR}" y="${H - 2}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">#${maxIdx + 1}</text>`;
+      html += `<text x="${padL}" y="${H - 3}" text-anchor="start" fill="var(--muted-foreground)" font-size="10">#${minIdx + 1}</text>`;
+      if (idxSpan >= 20) {
+        const midTickCount = plotW >= 600 ? 3 : 2;
+        for (let t = 1; t <= midTickCount; t++) {
+          const tickIdx = Math.round(minIdx + (idxSpan * t) / (midTickCount + 1));
+          const tx = xOf(tickIdx);
+          if (tx - padL > 38 && (W - padR) - tx > 38) {
+            html += `<text x="${tx.toFixed(1)}" y="${H - 3}" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">#${tickIdx + 1}</text>`;
+          }
+        }
+      }
+      html += `<text x="${W - padR}" y="${H - 3}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">#${maxIdx + 1}</text>`;
 
-      for (const spec of seriesSpecs) {
+      let seriesHtml = "";
+      let peakLabelsHtml = "";
+      const placedPeakXs = [];
+
+      for (const spec of visibleSpecs) {
         const { pts, color, strokeWidth } = spec;
         if (pts.length === 0) continue;
 
@@ -1736,7 +1839,7 @@
         for (let b = 0; b < blocks.length - 1; b++) {
           const prev = blocks[b][blocks[b].length - 1];
           const next = blocks[b + 1][0];
-          html += `<line x1="${xOf(prev.idx).toFixed(1)}" y1="${yOf(prev.val).toFixed(1)}" x2="${xOf(next.idx).toFixed(1)}" y2="${yOf(next.val).toFixed(1)}" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.35" />`;
+          seriesHtml += `<line x1="${xOf(prev.idx).toFixed(1)}" y1="${yOf(prev.val).toFixed(1)}" x2="${xOf(next.idx).toFixed(1)}" y2="${yOf(next.val).toFixed(1)}" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.35" />`;
         }
 
         if (blocks.length > 0 && pts[pts.length - 1].val === Infinity) {
@@ -1745,7 +1848,7 @@
           const endIdx = pts[pts.length - 1].idx;
           if (endIdx > lastFinite.idx) {
             const y = yOf(lastFinite.val).toFixed(1);
-            html += `<line x1="${xOf(lastFinite.idx).toFixed(1)}" y1="${y}" x2="${xOf(endIdx).toFixed(1)}" y2="${y}" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.35" />`;
+            seriesHtml += `<line x1="${xOf(lastFinite.idx).toFixed(1)}" y1="${y}" x2="${xOf(endIdx).toFixed(1)}" y2="${y}" stroke="${color}" stroke-width="1.5" stroke-dasharray="3 3" opacity="0.35" />`;
           }
         }
 
@@ -1753,9 +1856,9 @@
           if (block.length === 1) {
             const p = block[0];
             if (p.provisional) {
-              html += `<circle cx="${xOf(p.idx).toFixed(1)}" cy="${yOf(p.val).toFixed(1)}" r="${Math.max(1.5, strokeWidth / 2).toFixed(1)}" fill="none" stroke="${color}" stroke-width="1.5" opacity="0.65" />`;
+              seriesHtml += `<circle cx="${xOf(p.idx).toFixed(1)}" cy="${yOf(p.val).toFixed(1)}" r="${Math.max(1.5, strokeWidth / 2).toFixed(1)}" fill="none" stroke="${color}" stroke-width="1.5" opacity="0.65" />`;
             } else {
-              html += `<circle cx="${xOf(p.idx).toFixed(1)}" cy="${yOf(p.val).toFixed(1)}" r="${(strokeWidth / 2).toFixed(1)}" fill="${color}" />`;
+              seriesHtml += `<circle cx="${xOf(p.idx).toFixed(1)}" cy="${yOf(p.val).toFixed(1)}" r="${(strokeWidth / 2).toFixed(1)}" fill="${color}" />`;
             }
             continue;
           }
@@ -1766,9 +1869,9 @@
             if (runPts.length < 2) return;
             const path = runPts.map((p, k) => `${k === 0 ? "M" : "L"} ${xOf(p.idx).toFixed(1)} ${yOf(p.val).toFixed(1)}`).join(" ");
             if (runDashed) {
-              html += `<path d="${path}" fill="none" stroke="${color}" stroke-width="${Math.max(1.5, strokeWidth - 0.5)}" stroke-dasharray="3 3" opacity="0.65" stroke-linecap="round" stroke-linejoin="round" />`;
+              seriesHtml += `<path d="${path}" fill="none" stroke="${color}" stroke-width="${Math.max(1.5, strokeWidth - 0.5)}" stroke-dasharray="3 3" opacity="0.65" stroke-linecap="round" stroke-linejoin="round" />`;
             } else {
-              html += `<path d="${path}" fill="none" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" />`;
+              seriesHtml += `<path d="${path}" fill="none" stroke="${color}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" />`;
             }
           };
 
@@ -1789,8 +1892,31 @@
           }
           flushRun();
         }
+
+        // Annotate clipped peaks above yMax so spikes remain visible without squashing the main trend
+        let runPeak = null;
+        const flushPeak = () => {
+          if (!runPeak) return;
+          const px = xOf(runPeak.idx);
+          const clampedX = Math.max(padL + 22, Math.min(W - padR - 22, px));
+          const valStr = options.yUnit === "%" ? `${Math.round(runPeak.val)}%` : `${(runPeak.val / 1000).toFixed(0)}s`;
+          if (placedPeakXs.every((ox) => Math.abs(ox - clampedX) > 42)) {
+            placedPeakXs.push(clampedX);
+            peakLabelsHtml += `<g><title>#${runPeak.idx + 1}: ${(runPeak.val / 1000).toFixed(1)}s</title><text x="${clampedX.toFixed(1)}" y="${(padT - 4).toFixed(1)}" text-anchor="middle" fill="${color}" stroke="var(--card)" stroke-width="3" paint-order="stroke" font-size="9" font-weight="600">▲${valStr}</text></g>`;
+          }
+          runPeak = null;
+        };
+        for (const p of pts) {
+          if (p.val !== Infinity && p.val > yMax) {
+            if (!runPeak || p.val > runPeak.val) runPeak = p;
+          } else {
+            flushPeak();
+          }
+        }
+        flushPeak();
       }
 
+      html += `<g clip-path="url(#trendPlotClip)">${seriesHtml}</g>${peakLabelsHtml}`;
       svg.innerHTML = html;
     }
 
@@ -1814,17 +1940,22 @@
         }
       }
 
-      if (hm5All.length < 2) {
-        setChartMessage(svg, "6回以上記録すると調和平均 (HM5 / HM12 / HM50) 推移が表示されます");
-        return;
+      let emptyText = "有効な記録がないため調和平均推移を表示できません";
+      if (hiddenChartSeries.has("hm5") && !hiddenChartSeries.has("hm12") && hm12All.length < 2) {
+        emptyText = "13回以上記録すると HM12 推移が表示されます（凡例の HM5 を押すと6回から表示可）";
+      } else if (hiddenChartSeries.has("hm5") && hiddenChartSeries.has("hm12") && !hiddenChartSeries.has("hm50") && hm50All.length < 2) {
+        emptyText = "51回以上記録すると HM50 推移が表示されます";
+      } else if (hm5All.length < 2) {
+        emptyText = "13回以上記録すると HM12 推移が表示されます（HM5 は6回から表示可）";
       }
 
       drawTrendSeriesSvg(svg, [
-        { pts: hm5All, color: "var(--chart-1)", strokeWidth: 2 },
-        { pts: hm12All, color: "var(--chart-2)", strokeWidth: 2.5 },
-        { pts: hm50All, color: "var(--success)", strokeWidth: 2.5 }
+        { key: "hm5", pts: hm5All, color: "var(--chart-1)", strokeWidth: 1.8 },
+        { key: "hm12", anchor: true, pts: hm12All, color: "var(--chart-2)", strokeWidth: 2.5 },
+        { key: "hm50", anchor: true, pts: hm50All, color: "var(--success)", strokeWidth: 2.5 }
       ], {
-        emptyText: "有効な記録がないため調和平均推移を表示できません"
+        robustScale: true,
+        emptyText
       });
     }
 
@@ -1854,12 +1985,24 @@
         }
       }
 
+      const visVals = [
+        ...(hiddenChartSeries.has("r12") ? [] : r12.map((p) => p.val)),
+        ...(hiddenChartSeries.has("r25") ? [] : r25.map((p) => p.val))
+      ];
+      const minRate = visVals.length ? Math.min(...visVals) : 0;
+      let fixedRange = { yMin: 0, yMax: 100, step: 25 };
+      if (minRate >= 55) {
+        fixedRange = { yMin: 40, yMax: 100, step: 20 };
+      } else if (minRate >= 35) {
+        fixedRange = { yMin: 20, yMax: 100, step: 20 };
+      }
+
       drawTrendSeriesSvg(svg, [
-        { pts: r12, color: "var(--chart-2)", strokeWidth: 2.2 },
-        { pts: r25, color: "var(--success)", strokeWidth: 2.5 }
+        { key: "r12", pts: r12, color: "var(--chart-2)", strokeWidth: 2.2 },
+        { key: "r25", pts: r25, color: "var(--success)", strokeWidth: 2.5 }
       ], {
         yUnit: "%",
-        fixedRange: { yMin: 0, yMax: 100, step: 25 },
+        fixedRange,
         targetLines: [{ val: 90, color: "var(--primary)" }]
       });
     }
@@ -1901,10 +2044,11 @@
       }
 
       drawTrendSeriesSvg(svg, [
-        { pts: ao5All, color: "var(--chart-1)", strokeWidth: 2 },
-        { pts: ao12All, color: "var(--chart-2)", strokeWidth: 2.5 },
-        { pts: ao50All, color: "var(--success)", strokeWidth: 2.5 }
+        { key: "ao5", pts: ao5All, color: "var(--chart-1)", strokeWidth: 1.8 },
+        { key: "ao12", anchor: true, pts: ao12All, color: "var(--chart-2)", strokeWidth: 2.5 },
+        { key: "ao50", anchor: true, pts: ao50All, color: "var(--success)", strokeWidth: 2.5 }
       ], {
+        robustScale: true,
         emptyText: "有効な平均がないため推移を表示できません"
       });
     }
@@ -1929,18 +2073,10 @@
       const minV = sortedVals[0];
       const maxV = sortedVals[sortedVals.length - 1];
 
-      const quantile = (arr, q) => {
-        const pos = (arr.length - 1) * q;
-        const lo = Math.floor(pos);
-        const hi = Math.ceil(pos);
-        if (lo === hi) return arr[lo];
-        return arr[lo] + (arr[hi] - arr[lo]) * (pos - lo);
-      };
-
       let inlierMax = maxV;
       if (sortedVals.length >= 4) {
-        const q1 = quantile(sortedVals, 0.25);
-        const q3 = quantile(sortedVals, 0.75);
+        const q1 = quantileSorted(sortedVals, 0.25);
+        const q3 = quantileSorted(sortedVals, 0.75);
         const iqr = q3 - q1;
         const upperFence = q3 + 1.0 * iqr;
         const inliers = sortedVals.filter((v) => v <= upperFence);
@@ -1983,7 +2119,8 @@
 
       const totals = okCounts.map((c, idx) => c + dnfCounts[idx]);
       const maxCount = Math.max(1, ...totals);
-      const W = getChartWidth(svg), H = 120, padL = 30, padR = 10, padT = 14, padB = 18;
+      const { W, H } = getChartSize(svg);
+      const padL = 32, padR = 12, padT = 18, padB = 20;
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
@@ -1995,7 +2132,7 @@
       html += `<text x="${padL - 5}" y="${padT + plotH + 3}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">0</text>`;
 
       const slotW = plotW / numBins;
-      const barW = Math.min(44, slotW * 0.64);
+      const barW = Math.min(48, slotW * 0.64);
       const labelFontSize = slotW < 34 ? 9 : 10;
       const fmtSec = (ms) => binStep < 1000 ? (ms / 1000).toFixed(1) : Math.round(ms / 1000);
 
@@ -2028,7 +2165,7 @@
           if (cDnf > 0) {
             html += `<rect x="${bx.toFixed(1)}" y="${yDnf.toFixed(1)}" width="${barW.toFixed(1)}" height="${hDnf.toFixed(1)}" rx="1.5" fill="var(--error)" opacity="0.88" />`;
           }
-          html += `<text x="${cx.toFixed(1)}" y="${(yDnf - 3).toFixed(1)}" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">${cTot}</text></g>`;
+          html += `<text x="${cx.toFixed(1)}" y="${(yDnf - 4).toFixed(1)}" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">${cTot}</text></g>`;
         }
 
         html += `<text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="var(--muted-foreground)" font-size="${labelFontSize}">${rangeLabel}</text>`;
