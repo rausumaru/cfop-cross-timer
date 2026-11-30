@@ -179,7 +179,7 @@
                 <th class="py-1.5 px-2 font-medium">#</th>
                 <th class="py-1.5 px-1.5 font-medium">Solve</th>
                 <th class="py-1.5 px-1.5 font-medium">Insp.</th>
-                <th class="py-1.5 px-1.5 font-medium">HM5(Insp)</th>
+                <th class="py-1.5 px-1.5 font-medium">HM12(Insp)</th>
                 <th class="py-1.5 px-1.5 font-medium text-right">操作</th>
               </tr>
             </thead>
@@ -1488,7 +1488,7 @@
           </tr>
         `;
       } else {
-        const hmColLabel = metricMode === "inspection" ? "HM5(Insp)" : "HM5(Solve)";
+        const hmColLabel = metricMode === "inspection" ? "HM12(Insp)" : "HM12(Solve)";
         historyHeadEl.innerHTML = `
           <tr>
             <th class="py-1.5 px-2 font-medium">#</th>
@@ -1530,8 +1530,8 @@
               </tr>
             `);
           } else {
-            const rowHm5Val = i >= 4 ? calcHarmonicMean(solves.slice(i - 4, i + 1), getValFn) : null;
-            const rowHm5 = rowHm5Val === null ? "-" : formatTime(rowHm5Val);
+            const rowHm12Val = i >= 11 ? calcHarmonicMean(solves.slice(i - 11, i + 1), getValFn) : null;
+            const rowHm12 = rowHm12Val === null ? "-" : formatTime(rowHm12Val);
             const inspStr = typeof s.inspectionMs === "number" ? `${(s.inspectionMs / 1000).toFixed(1)}s` : "-";
             const penClass = isDnf ? "text-[var(--error)]" : isPlus2 ? "text-[var(--warning)]" : "";
             rows.push(`
@@ -1539,7 +1539,7 @@
                 <td class="py-1 px-2 text-[var(--muted-foreground)] font-mono">${i + 1}</td>
                 <td class="py-1 px-1.5 font-mono font-semibold tabular-nums ${penClass}">${formatSolve(s)}</td>
                 <td class="py-1 px-1.5 font-mono tabular-nums text-[var(--muted-foreground)]">${inspStr}</td>
-                <td class="py-1 px-1.5 font-mono tabular-nums text-[var(--muted-foreground)]">${rowHm5}</td>
+                <td class="py-1 px-1.5 font-mono tabular-nums text-[var(--muted-foreground)]">${rowHm12}</td>
                 <td class="py-1 px-1.5 text-right whitespace-nowrap space-x-0.5 text-[10px]">
                   <button onclick="event.stopPropagation(); this.blur(); setPenalty(${i}, '+2')" class="px-1 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer ${isPlus2?'bg-[var(--secondary)] font-bold':''}" title="+2">+2</button>
                   <button onclick="event.stopPropagation(); this.blur(); setPenalty(${i}, 'DNF')" class="px-1 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer ${isDnf?'bg-[var(--secondary)] font-bold':''}" title="DNF">DNF</button>
