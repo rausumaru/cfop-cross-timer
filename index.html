@@ -471,34 +471,39 @@
       return moves.join(" ");
     }
 
-    function countYellowCrossEdges(cube) {
-      return [1, 3, 5, 7].filter((idx) => cube[3][idx] === "Y").length;
-    }
+    // D時計回り順のクロスエッジスロット: [D面index, 隣接面, 隣接面index, 隣接面センター色]
+    const CROSS_D_SLOTS = [
+      [1, 2, 7, "G"], // DF
+      [5, 1, 7, "R"], // DR
+      [7, 5, 7, "B"], // DB
+      [3, 4, 7, "O"]  // DL
+    ];
 
-    function countExactSolvedCrossEdges(cube) {
-      const pairs = [
-        [1, 2, 7, "G"],
-        [5, 1, 7, "R"],
-        [7, 5, 7, "B"],
-        [3, 4, 7, "O"]
-      ];
-      let cnt = 0;
-      for (const [dIdx, adjFace, adjIdx, adjCol] of pairs) {
-        if (cube[3][dIdx] === "Y" && cube[adjFace][adjIdx] === adjCol) {
-          cnt++;
+    function countMaxAlignedCrossEdges(cube) {
+      let maxCnt = 0;
+      for (let shift = 0; shift < 4; shift++) {
+        let cnt = 0;
+        for (let i = 0; i < 4; i++) {
+          const [dIdx, adjFace, adjIdx] = CROSS_D_SLOTS[i];
+          const targetCol = CROSS_D_SLOTS[(i + shift) % 4][3];
+          if (cube[3][dIdx] === "Y" && cube[adjFace][adjIdx] === targetCol) {
+            cnt++;
+          }
         }
+        if (cnt > maxCnt) maxCnt = cnt;
       }
-      return cnt;
+      return maxCnt;
     }
 
     function generateScramble(length, mode = "standard") {
       for (let attempt = 0; attempt < 2000; attempt++) {
         const alg = generateRawScramble(length);
         const cube = applyAlgorithm(alg);
+        const maxAligned = countMaxAlignedCrossEdges(cube);
         if (mode === "exact1") {
-          if (countExactSolvedCrossEdges(cube) === 1) return alg;
+          if (maxAligned === 1) return alg;
         } else {
-          if (countYellowCrossEdges(cube) <= 1) return alg;
+          if (maxAligned <= 1) return alg;
         }
       }
       return generateRawScramble(length);
