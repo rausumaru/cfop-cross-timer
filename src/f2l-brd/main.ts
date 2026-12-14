@@ -84,6 +84,7 @@ let algs: CustomAlgsMap = loadAlgs();
 let solves: F2lBrdSolve[] = loadSolves();
 
 let timerState: TimerState = 'IDLE';
+let holdingFromState: 'IDLE' | 'STOPPED' = 'IDLE';
 let currentPattern: DrillPattern | null = null;
 let reviewAnswerShown = false;
 let solveStart = 0;
@@ -209,13 +210,19 @@ function renderUBackToggle(): void {
   }`;
 }
 
+function isHoldingFromStopped(): boolean {
+  return timerState === 'HOLDING' && holdingFromState === 'STOPPED' && currentPattern !== null;
+}
+
 function renderCubeDisplay(): void {
   const isReview = settings.practiceMode === 'review';
+  const holdingStopped = !isReview && isHoldingFromStopped();
   const showIdleCube =
-    (!isReview && (timerState === 'IDLE' || timerState === 'HOLDING')) || !currentPattern;
+    (!isReview && (timerState === 'IDLE' || (timerState === 'HOLDING' && !holdingStopped))) ||
+    !currentPattern;
   const showBrdReveal = isReview
     ? reviewAnswerShown && currentPattern !== null
-    : timerState === 'STOPPED' && currentPattern !== null;
+    : (timerState === 'STOPPED' || holdingStopped) && currentPattern !== null;
 
   if (showIdleCube || !currentPattern) {
     cube3dSvgEl.innerHTML = renderCube3dSvg(createIdleCubeStickers(), palette, {
@@ -256,7 +263,7 @@ function renderAnswerBox(): void {
   const isReview = settings.practiceMode === 'review';
   const showAnswer =
     currentPattern !== null &&
-    (isReview ? reviewAnswerShown : timerState === 'STOPPED');
+    (isReview ? reviewAnswerShown : timerState === 'STOPPED' || isHoldingFromStopped());
 
   if (!showAnswer || !currentPattern) {
     answerBoxEl.classList.add('hidden');
@@ -563,6 +570,7 @@ function renderChart(): void {
 
 // Timer & Practice Actions
 function enterHolding(): void {
+  holdingFromState = timerState === 'STOPPED' ? 'STOPPED' : 'IDLE';
   timerState = 'HOLDING';
   renderStageControls();
 }
@@ -570,6 +578,7 @@ function enterHolding(): void {
 function startRun(): void {
   if (rafId !== null) cancelAnimationFrame(rafId);
   currentPattern = pickNextPattern(currentPattern);
+  holdingFromState = 'IDLE';
   timerState = 'RUNNING';
   solveStart = performance.now();
   renderStageControls();
@@ -586,6 +595,7 @@ function stopRun(): void {
   if (rafId !== null) cancelAnimationFrame(rafId);
   rafId = null;
   const elapsedMs = Math.max(10, Math.round(performance.now() - solveStart));
+  holdingFromState = 'IDLE';
   timerState = 'STOPPED';
 
   if (currentPattern) {
@@ -608,9 +618,22 @@ function stopRun(): void {
   renderStatsAndHistory();
 }
 
+function cancelHolding(): void {
+  if (timerState !== 'HOLDING') return;
+  timerState =
+    holdingFromState === 'STOPPED' && solves.length > 0 && currentPattern !== null
+      ? 'STOPPED'
+      : 'IDLE';
+  holdingFromState = 'IDLE';
+  if (settings.practiceMode === 'timed') {
+    renderStageControls();
+  }
+}
+
 function cancelTimer(): void {
   if (rafId !== null) cancelAnimationFrame(rafId);
   rafId = null;
+  holdingFromState = 'IDLE';
   timerState = 'IDLE';
   if (settings.practiceMode === 'timed') {
     renderStageControls();
@@ -773,7 +796,9 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Space') e.preventDefault();
 
   if (e.code === 'Escape') {
-    if (timerState === 'HOLDING' || timerState === 'RUNNING') {
+    if (timerState === 'HOLDING') {
+      cancelHolding();
+    } else if (timerState === 'RUNNING') {
       cancelTimer();
     }
     return;
@@ -866,7 +891,7 @@ window.addEventListener('pointercancel', () => {
   if (!pointerActive) return;
   pointerActive = false;
   if (timerState === 'HOLDING') {
-    cancelTimer();
+    cancelHolding();
   }
 });
 
@@ -874,7 +899,7 @@ window.addEventListener('blur', () => {
   justStopped = false;
   pointerActive = false;
   if (timerState === 'HOLDING') {
-    cancelTimer();
+    cancelHolding();
   }
 });
 
@@ -887,6 +912,7 @@ function setPracticeMode(nextMode: PracticeMode): void {
   }
   settings.practiceMode = nextMode;
   persistSettings();
+  holdingFromState = 'IDLE';
   timerState = 'IDLE';
   if (nextMode === 'review') {
     currentPattern = pickNextPattern(currentPattern);
