@@ -1,5 +1,6 @@
 import { MASKED_GRAY_HEX, type ColorPalette } from '../shared/colors';
 import type { FaceIndex, StickerColor } from '../shared/cube';
+import type { EdgePosition } from './types';
 
 export type Point2D = readonly [number, number];
 
@@ -8,8 +9,6 @@ export interface ProjectedQuad {
   kind: 'faceBase' | 'sticker' | 'uBackStrip' | 'brdRevealStrip';
   face: FaceIndex;
   index?: number;
-  label?: 'B' | 'D';
-  labelPos?: Point2D;
   points: [Point2D, Point2D, Point2D, Point2D];
 }
 
@@ -222,8 +221,6 @@ export function computeCube3dGeometry(): Cube3dGeometry {
       kind: 'brdRevealStrip',
       face: 5,
       index: 6,
-      label: 'B',
-      labelPos: project3d(3, 0.5, -gap - stripW - 0.25),
       points: projQuad(
         [3, 1 - stripIns, -gap],
         [3, 1 - stripIns, -gap - stripW],
@@ -236,8 +233,6 @@ export function computeCube3dGeometry(): Cube3dGeometry {
       kind: 'brdRevealStrip',
       face: 3,
       index: 8,
-      label: 'D',
-      labelPos: project3d(3, -gap - stripW - 0.26, 0.5),
       points: projQuad(
         [3, -gap, stripIns],
         [3, -gap, 1 - stripIns],
@@ -300,8 +295,7 @@ function stickerFill(code: StickerColor, palette: ColorPalette): string {
 export interface RenderCube3dOptions {
   showUBackStrips: boolean;
   showBrdReveal: boolean;
-  hidden?: boolean;
-  hiddenPrompt?: string;
+  revealEdgePos?: EdgePosition | null;
 }
 
 export function renderCube3dSvg(
@@ -310,31 +304,6 @@ export function renderCube3dSvg(
   options: RenderCube3dOptions
 ): string {
   const { faceBases, stickers: stickerQuads, uBackStrips, brdRevealStrips } = CACHED_GEOMETRY;
-
-  if (options.hidden) {
-    const prompt = options.hiddenPrompt ?? 'Space で出題開始';
-    const wireframe = faceBases
-      .map(
-        (q) =>
-          `<polygon points="${ptsToAttr(q.points)}" fill="var(--background)" fill-opacity="0.65" stroke="var(--border)" stroke-width="1.8" stroke-linejoin="round" />`
-      )
-      .join('');
-    // Subtle 3x3 grid lines on the wireframe silhouette
-    const innerHints = stickerQuads
-      .map(
-        (q) =>
-          `<polygon points="${ptsToAttr(q.points)}" fill="none" stroke="var(--border)" stroke-opacity="0.32" stroke-width="0.8" />`
-      )
-      .join('');
-    return `
-      <g>
-        ${wireframe}
-        ${innerHints}
-        <rect x="-66" y="-15" width="132" height="30" rx="8" fill="var(--card)" fill-opacity="0.92" stroke="var(--border)" stroke-width="1.2" />
-        <text x="0" y="4" text-anchor="middle" fill="var(--muted-foreground)" font-size="11" font-weight="600">${prompt}</text>
-      </g>
-    `;
-  }
 
   const baseColor = palette.BASE || '#1e293b';
   let svg = '';
@@ -350,28 +319,36 @@ export function renderCube3dSvg(
     const fill = stickerFill(code, palette);
     const isBrdVisible = options.showBrdReveal && sq.face === 1 && sq.index === 8;
     const stroke = isBrdVisible ? 'var(--primary)' : baseColor;
-    const sw = isBrdVisible ? '1.8' : '0.9';
+    const sw = isBrdVisible ? '2.2' : '0.9';
     svg += `<polygon points="${ptsToAttr(sq.points)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" />`;
   }
 
-  // Optional U-layer back-side strips (L[0..2], B[2..0])
+  // U-layer back-side strips (L[0..2], B[2..0]) or single revealed back-edge strip when U奥帯 is OFF
   if (options.showUBackStrips) {
     for (const st of uBackStrips) {
       const code = stickers[st.face]?.[st.index ?? 0] ?? 'X';
       const fill = stickerFill(code, palette);
       svg += `<polygon data-strip="${st.id}" points="${ptsToAttr(st.points)}" fill="${fill}" stroke="${baseColor}" stroke-width="1.2" stroke-linejoin="round" />`;
     }
+  } else if (
+    options.showBrdReveal &&
+    (options.revealEdgePos === 'UL' || options.revealEdgePos === 'UB')
+  ) {
+    const targetStripId = options.revealEdgePos === 'UL' ? 'strip-L-1' : 'strip-B-1';
+    const st = uBackStrips.find((item) => item.id === targetStripId);
+    if (st) {
+      const code = stickers[st.face]?.[st.index ?? 0] ?? 'X';
+      const fill = stickerFill(code, palette);
+      svg += `<polygon data-strip="${st.id}" data-edge-reveal="true" points="${ptsToAttr(st.points)}" fill="${fill}" stroke="${baseColor}" stroke-width="1.5" stroke-linejoin="round" />`;
+    }
   }
 
-  // Answer-reveal hidden BRD sticker strips (B[6] & D[8])
+  // Answer-reveal hidden BRD sticker strips (B[6] & D[8], no B/D text labels)
   if (options.showBrdReveal) {
     for (const st of brdRevealStrips) {
       const code = stickers[st.face]?.[st.index ?? 0] ?? 'X';
       const fill = stickerFill(code, palette);
-      svg += `<polygon data-brd-strip="${st.id}" points="${ptsToAttr(st.points)}" fill="${fill}" stroke="${baseColor}" stroke-width="1.4" stroke-linejoin="round" />`;
-      if (st.label && st.labelPos) {
-        svg += `<text x="${st.labelPos[0].toFixed(2)}" y="${(st.labelPos[1] + 3.5).toFixed(2)}" text-anchor="middle" fill="var(--foreground)" font-size="10" font-weight="700">${st.label}</text>`;
-      }
+      svg += `<polygon data-brd-strip="${st.id}" points="${ptsToAttr(st.points)}" fill="${fill}" stroke="${baseColor}" stroke-width="1.5" stroke-linejoin="round" />`;
     }
   }
 

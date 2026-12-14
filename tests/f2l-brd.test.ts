@@ -5,12 +5,15 @@ import {
   BASE_CASE_MAP,
   DEFAULT_ALGS,
   buildPatternCubeState,
+  createIdleCubeStickers,
   createMaskedStickers,
+  getRightColorForFront,
   isF2lSolved,
+  splitLeadingAuf,
   synthesizeSolutionAlg,
   verifyCustomAlgForCase,
 } from '../src/f2l-brd/cases';
-import { loadSettings, saveAlgs, saveSettings, saveSolves } from '../src/f2l-brd/storage';
+import { F2L_SETTINGS_KEY, loadSettings, saveAlgs, saveSettings, saveSolves } from '../src/f2l-brd/storage';
 import { applyAlgorithm, getOrientationByFrontColor } from '../src/shared/cube';
 
 const originalWindow = globalThis.window;
@@ -31,7 +34,7 @@ describe('F2L BRD 96-pattern domain', () => {
     expect(ids.size).toBe(96);
   });
 
-  it('builds valid F2L-ready states and solves F2L cleanly for all 96 patterns', () => {
+  it('builds valid F2L-ready states, keeps D-cross masked stickers, and solves F2L cleanly for all 96 patterns', () => {
     const uEdgeCoords = {
       UF: [7, 2, 1],
       UR: [5, 1, 1],
@@ -99,7 +102,20 @@ describe('F2L BRD 96-pattern domain', () => {
         expect(cube[sideFace][sideIdx]).toBe(fc.B);
       }
 
-      // 6. Synthesized solution solves all 4 F2L slots + cross + centers
+      // 6. Masked stickers retain D-cross edges on visible faces
+      const masked = createMaskedStickers(cube, pattern, 'masked');
+      expect(masked[2][7]).toBe(fc.F);
+      expect(masked[1][7]).toBe(fc.R);
+      expect(masked[5][7]).toBe(fc.B);
+      expect(masked[4][7]).toBe(fc.L);
+      expect([masked[3][1], masked[3][3], masked[3][5], masked[3][7]]).toEqual([
+        fc.D,
+        fc.D,
+        fc.D,
+        fc.D,
+      ]);
+
+      // 7. Synthesized solution solves all 4 F2L slots + cross + centers
       const { fullAlg } = synthesizeSolutionAlg(pattern, DEFAULT_ALGS);
       const solvedAfter = applyAlgorithm(fullAlg, cube);
       expect(
@@ -109,7 +125,7 @@ describe('F2L BRD 96-pattern domain', () => {
     }
   });
 
-  it('masks non-relevant stickers to X while keeping centers, cross, BRD corner, and BR edge', () => {
+  it('masks non-relevant stickers to X for both active and idle cubes', () => {
     const pattern = ALL_96_PATTERNS[0];
     const cube = buildPatternCubeState(pattern);
     const masked = createMaskedStickers(cube, pattern, 'masked');
@@ -121,8 +137,37 @@ describe('F2L BRD 96-pattern domain', () => {
     expect(masked[1][8]).toBe(cube[1][8]);
     expect(masked[5][6]).toBe(cube[5][6]);
 
+    const idle = createIdleCubeStickers();
+    const idleFlat = idle.flat();
+    // 6 centers + 8 cross edge stickers = 14 non-masked, 40 'X'
+    expect(idleFlat.filter((c) => c !== 'X')).toHaveLength(14);
+    expect(idleFlat.filter((c) => c === 'X')).toHaveLength(40);
+    expect(idle[2][7]).toBe('G');
+    expect(idle[1][7]).toBe('R');
+
     const full = createMaskedStickers(cube, pattern, 'full');
     expect(full.flat().filter((c) => c === 'X')).toHaveLength(0);
+  });
+
+  it('uses good/bad EO labels, maps F->R face colors, and splits leading AUF cleanly', () => {
+    expect(BASE_CASE_MAP.D_good.label).toBe('黄色面D向き・EO good');
+    expect(BASE_CASE_MAP.D_good.shortLabel).toBe('D・good');
+    expect(BASE_CASE_MAP.B_bad.label).toBe('黄色面B向き・EO bad');
+    expect(BASE_CASE_MAP.B_bad.shortLabel).toBe('B・bad');
+
+    expect(getRightColorForFront('G')).toBe('R');
+    expect(getRightColorForFront('R')).toBe('B');
+    expect(getRightColorForFront('B')).toBe('O');
+    expect(getRightColorForFront('O')).toBe('G');
+
+    expect(splitLeadingAuf("U' R' U R")).toEqual({
+      preAuf: "U'",
+      bodyAlg: "R' U R",
+    });
+    expect(splitLeadingAuf("R' U R")).toEqual({
+      preAuf: '',
+      bodyAlg: "R' U R",
+    });
   });
 
   it('verifies default and custom leading-U algorithms and rejects invalid ones', () => {
@@ -157,7 +202,7 @@ describe('F2L BRD 96-pattern domain', () => {
     expect(verifyCustomAlgForCase('D_good', DEFAULT_ALGS.D_bad).valid).toBe(false);
   });
 
-  it('reads initial uiTheme from Cross Timer settings read-only without mutating Cross keys', () => {
+  it('reads initial uiTheme read-only, enables Ao5 by default, and migrates legacy breakdownAxis values', () => {
     const store = new Map<string, string>([
       ['cfop_cross_timer_settings_v1', JSON.stringify({ uiTheme: 'cstimer-dark', inspectionMode: 'wca' })],
       ['cfop_cross_timer_solves_v2', JSON.stringify({ 'standard|free|with': [{ id: 1 }] })],
@@ -174,6 +219,18 @@ describe('F2L BRD 96-pattern domain', () => {
 
     const loaded = loadSettings();
     expect(loaded.uiTheme).toBe('cstimer-dark');
+    expect(loaded.hiddenChartSeries).toEqual(['ao50']);
+
+    store.set(F2L_SETTINGS_KEY, JSON.stringify({ breakdownAxis: 'front' }));
+    expect(loadSettings().breakdownAxis).toBe('right');
+
+    store.set(
+      F2L_SETTINGS_KEY,
+      JSON.stringify({ breakdownAxis: 'edge', hiddenChartSeries: ['ao5', 'ao12', 'ao50'] })
+    );
+    const migrated = loadSettings();
+    expect(migrated.breakdownAxis).toBe('case_edge');
+    expect(migrated.hiddenChartSeries).toEqual(['ao50']);
 
     saveSettings({ ...loaded, uiTheme: 'cstimer-warm' });
     saveSolves([]);

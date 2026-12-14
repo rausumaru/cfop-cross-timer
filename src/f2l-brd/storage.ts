@@ -30,7 +30,7 @@ export function getDefaultSettings(): F2lBrdSettings {
     showUBackStrips: true,
     chartView: 'ao',
     breakdownAxis: 'case',
-    hiddenChartSeries: ['ao5', 'ao50'],
+    hiddenChartSeries: ['ao50'],
   };
 }
 
@@ -86,12 +86,18 @@ export function loadSettings(): F2lBrdSettings {
       s.chartView === 'ao' || s.chartView === 'breakdown' || s.chartView === 'dist'
         ? s.chartView
         : defaults.chartView;
-    const breakdownAxis: BreakdownAxis =
+    let breakdownAxis: BreakdownAxis = defaults.breakdownAxis;
+    if (
       s.breakdownAxis === 'case' ||
-      s.breakdownAxis === 'front' ||
-      s.breakdownAxis === 'edge'
-        ? s.breakdownAxis
-        : defaults.breakdownAxis;
+      s.breakdownAxis === 'right' ||
+      s.breakdownAxis === 'case_edge'
+    ) {
+      breakdownAxis = s.breakdownAxis;
+    } else if (s.breakdownAxis === 'front') {
+      breakdownAxis = 'right';
+    } else if (s.breakdownAxis === 'edge') {
+      breakdownAxis = 'case_edge';
+    }
 
     let hiddenChartSeries = [...defaults.hiddenChartSeries];
     if (Array.isArray(s.hiddenChartSeries)) {
@@ -100,7 +106,7 @@ export function loadSettings(): F2lBrdSettings {
       );
       const aoKeys = ['ao5', 'ao12', 'ao50'];
       if (aoKeys.every((k) => hiddenChartSeries.includes(k))) {
-        hiddenChartSeries = hiddenChartSeries.filter((k) => k !== 'ao12');
+        hiddenChartSeries = hiddenChartSeries.filter((k) => k !== 'ao5' && k !== 'ao12');
       }
     }
 

@@ -6,8 +6,14 @@ import {
   calcSuccessSummary,
   calcWcaAverage,
 } from '../shared/stats';
-import { BASE_CASES, EDGE_POSITIONS, FRONT_COLORS, FRONT_COLOR_LABELS } from './cases';
-import type { BreakdownAxis, F2lBrdSolve } from './types';
+import {
+  BASE_CASES,
+  EDGE_POSITIONS,
+  FRONT_COLOR_LABELS,
+  RIGHT_COLORS,
+  getRightColorForFront,
+} from './cases';
+import type { BaseCaseId, BreakdownAxis, EdgePosition, F2lBrdSolve } from './types';
 
 export function getSolveEffectiveMs(solve: F2lBrdSolve): number | null {
   if (solve.penalty === 'DNF') return Infinity;
@@ -110,16 +116,17 @@ function summarizeBucket(
 
 export function computeBreakdown(
   solves: ReadonlyArray<F2lBrdSolve>,
-  axis: BreakdownAxis,
+  axis: Extract<BreakdownAxis, 'case' | 'right'> | BreakdownAxis,
   palette: ColorPalette
 ): BreakdownBarItem[] {
-  if (axis === 'case') {
-    return BASE_CASES.map((c) => {
-      const bucket = solves.filter((s) => s.caseId === c.id);
+  if (axis === 'right') {
+    return RIGHT_COLORS.map((rc) => {
+      const bucket = solves.filter((s) => getRightColorForFront(s.frontColor) === rc);
       const { meanMs, count, dnfCount } = summarizeBucket(bucket);
       return {
-        key: c.id,
-        label: c.shortLabel,
+        key: rc,
+        label: FRONT_COLOR_LABELS[rc],
+        swatchHex: palette[rc],
         meanMs,
         count,
         dnfCount,
@@ -127,30 +134,54 @@ export function computeBreakdown(
     });
   }
 
-  if (axis === 'front') {
-    return FRONT_COLORS.map((fc) => {
-      const bucket = solves.filter((s) => s.frontColor === fc);
-      const { meanMs, count, dnfCount } = summarizeBucket(bucket);
-      return {
-        key: fc,
-        label: `F: ${FRONT_COLOR_LABELS[fc]}`,
-        swatchHex: palette[fc],
-        meanMs,
-        count,
-        dnfCount,
-      };
-    });
-  }
-
-  return EDGE_POSITIONS.map((pos) => {
-    const bucket = solves.filter((s) => s.edgePos === pos);
+  return BASE_CASES.map((c) => {
+    const bucket = solves.filter((s) => s.caseId === c.id);
     const { meanMs, count, dnfCount } = summarizeBucket(bucket);
     return {
-      key: pos,
-      label: pos,
+      key: c.id,
+      label: c.label,
+      shortLabel: c.shortLabel,
       meanMs,
       count,
       dnfCount,
     };
   });
+}
+
+export interface CaseEdgeMatrixCell {
+  caseId: BaseCaseId;
+  edgePos: EdgePosition;
+  meanMs: number | null;
+  count: number;
+  dnfCount: number;
+}
+
+export interface CaseEdgeMatrixRow {
+  caseId: BaseCaseId;
+  label: string;
+  shortLabel: string;
+  cells: CaseEdgeMatrixCell[];
+}
+
+export function computeCaseEdgeMatrix(
+  solves: ReadonlyArray<F2lBrdSolve>
+): CaseEdgeMatrixRow[] {
+  return BASE_CASES.map((c) => ({
+    caseId: c.id,
+    label: c.label,
+    shortLabel: c.shortLabel,
+    cells: EDGE_POSITIONS.map((edgePos) => {
+      const bucket = solves.filter(
+        (s) => s.caseId === c.id && s.edgePos === edgePos
+      );
+      const { meanMs, count, dnfCount } = summarizeBucket(bucket);
+      return {
+        caseId: c.id,
+        edgePos,
+        meanMs,
+        count,
+        dnfCount,
+      };
+    }),
+  }));
 }

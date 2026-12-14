@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computeBreakdown, computeF2lBrdSummary, computeRowAo12 } from '../src/f2l-brd/stats';
+import {
+  computeBreakdown,
+  computeCaseEdgeMatrix,
+  computeF2lBrdSummary,
+  computeRowAo12,
+} from '../src/f2l-brd/stats';
 import type { F2lBrdSolve } from '../src/f2l-brd/types';
 import { DEFAULT_COLORS } from '../src/shared/colors';
 import { calcWcaAverage, formatTime } from '../src/shared/stats';
@@ -72,38 +77,57 @@ describe('F2L BRD statistics', () => {
     expect(computeRowAo12(solves, 11)).toBe(1600);
   });
 
-  it('computes 3-axis breakdown (6 cases, 4 front colors, 4 edge positions) with counts and DNF counts', () => {
+  it('computes breakdown by case and R-face color, plus 6x4 case-by-edge matrix', () => {
     const solves: F2lBrdSolve[] = [
-      makeSolve(0, 1000, { caseId: 'D_good', frontColor: 'G', edgePos: 'UR' }),
-      makeSolve(1, 1500, { caseId: 'D_good', frontColor: 'R', edgePos: 'UF' }),
-      makeSolve(2, 2000, { caseId: 'B_bad', frontColor: 'G', edgePos: 'UR', penalty: 'DNF' }),
+      makeSolve(0, 1000, { caseId: 'D_good', frontColor: 'G', edgePos: 'UR' }), // R-face = R
+      makeSolve(1, 1500, { caseId: 'D_good', frontColor: 'R', edgePos: 'UF' }), // R-face = B
+      makeSolve(2, 2000, { caseId: 'B_bad', frontColor: 'G', edgePos: 'UR', penalty: 'DNF' }), // R-face = R
     ];
 
     const byCase = computeBreakdown(solves, 'case', DEFAULT_COLORS);
     expect(byCase).toHaveLength(6);
-    expect(byCase[0]).toMatchObject({ key: 'D_good', count: 2, dnfCount: 0, meanMs: 1250 });
-    expect(byCase[5]).toMatchObject({ key: 'B_bad', count: 1, dnfCount: 1, meanMs: null });
+    expect(byCase[0]).toMatchObject({
+      key: 'D_good',
+      label: '黄色面D向き・EO good',
+      shortLabel: 'D・good',
+      count: 2,
+      dnfCount: 0,
+      meanMs: 1250,
+    });
+    expect(byCase[5]).toMatchObject({
+      key: 'B_bad',
+      label: '黄色面B向き・EO bad',
+      shortLabel: 'B・bad',
+      count: 1,
+      dnfCount: 1,
+      meanMs: null,
+    });
 
-    const byFront = computeBreakdown(solves, 'front', DEFAULT_COLORS);
-    expect(byFront).toHaveLength(4);
-    expect(byFront[0]).toMatchObject({
-      key: 'G',
-      swatchHex: DEFAULT_COLORS.G,
+    const byRight = computeBreakdown(solves, 'right', DEFAULT_COLORS);
+    expect(byRight).toHaveLength(4);
+    expect(byRight[0]).toMatchObject({
+      key: 'R',
+      label: '赤',
+      swatchHex: DEFAULT_COLORS.R,
       count: 2,
       dnfCount: 1,
       meanMs: 1000,
     });
-    expect(byFront[1]).toMatchObject({
-      key: 'R',
-      swatchHex: DEFAULT_COLORS.R,
+    expect(byRight[1]).toMatchObject({
+      key: 'B',
+      label: '青',
+      swatchHex: DEFAULT_COLORS.B,
       count: 1,
       dnfCount: 0,
       meanMs: 1500,
     });
 
-    const byEdge = computeBreakdown(solves, 'edge', DEFAULT_COLORS);
-    expect(byEdge).toHaveLength(4);
-    expect(byEdge[0]).toMatchObject({ key: 'UF', count: 1, dnfCount: 0, meanMs: 1500 });
-    expect(byEdge[1]).toMatchObject({ key: 'UR', count: 2, dnfCount: 1, meanMs: 1000 });
+    const matrix = computeCaseEdgeMatrix(solves);
+    expect(matrix).toHaveLength(6);
+    expect(matrix[0].cells).toHaveLength(4);
+    expect(matrix[0].cells[0]).toMatchObject({ edgePos: 'UF', count: 1, dnfCount: 0, meanMs: 1500 });
+    expect(matrix[0].cells[1]).toMatchObject({ edgePos: 'UR', count: 1, dnfCount: 0, meanMs: 1000 });
+    expect(matrix[0].cells[2]).toMatchObject({ edgePos: 'UB', count: 0, dnfCount: 0, meanMs: null });
+    expect(matrix[5].cells[1]).toMatchObject({ edgePos: 'UR', count: 1, dnfCount: 1, meanMs: null });
   });
 });

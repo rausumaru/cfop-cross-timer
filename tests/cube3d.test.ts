@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_96_PATTERNS, buildPatternCubeState, createMaskedStickers } from '../src/f2l-brd/cases';
+import {
+  ALL_96_PATTERNS,
+  buildPatternCubeState,
+  createIdleCubeStickers,
+  createMaskedStickers,
+} from '../src/f2l-brd/cases';
 import {
   CUBE_3D_VIEWBOX,
   computeCube3dGeometry,
@@ -39,7 +44,7 @@ describe('3D SVG cube geometry', () => {
     }
   });
 
-  it('keeps all polygons and B/D label anchors strictly inside the fixed viewBox', () => {
+  it('keeps all polygons strictly inside the fixed viewBox', () => {
     const geom = computeCube3dGeometry();
     const minX = CUBE_3D_VIEWBOX.minX;
     const maxX = CUBE_3D_VIEWBOX.minX + CUBE_3D_VIEWBOX.width;
@@ -60,45 +65,72 @@ describe('3D SVG cube geometry', () => {
         expect(y).toBeGreaterThan(minY);
         expect(y).toBeLessThan(maxY);
       }
-      if (q.labelPos) {
-        expect(q.labelPos[0]).toBeGreaterThan(minX);
-        expect(q.labelPos[0]).toBeLessThan(maxX);
-        expect(q.labelPos[1]).toBeGreaterThan(minY);
-        expect(q.labelPos[1]).toBeLessThan(maxY);
-      }
     }
   });
 
-  it('renders hidden wireframe, U-back strips toggle, and BRD reveal strips accurately', () => {
-    const pattern = ALL_96_PATTERNS[0];
-    const stickers = createMaskedStickers(buildPatternCubeState(pattern), pattern, 'masked');
-
-    const hiddenSvg = renderCube3dSvg([], DEFAULT_COLORS, {
+  it('renders idle cube, U-back strips toggle, BRD reveal without B/D labels, and back-edge reveal when U-back is OFF', () => {
+    const idleSvgOn = renderCube3dSvg(createIdleCubeStickers(), DEFAULT_COLORS, {
       showUBackStrips: true,
       showBrdReveal: false,
-      hidden: true,
-      hiddenPrompt: 'Space で出題開始',
     });
-    expect(hiddenSvg).toContain('Space で出題開始');
-    expect(hiddenSvg).not.toContain('data-strip=');
-    expect(hiddenSvg).not.toContain('data-brd-strip=');
+    expect(idleSvgOn).not.toContain('Space で出題開始');
+    expect(idleSvgOn).not.toContain('<text');
+    expect((idleSvgOn.match(/data-strip=/g) || []).length).toBe(6);
+    expect(idleSvgOn).not.toContain('data-brd-strip=');
 
-    const runningSvg = renderCube3dSvg(stickers, DEFAULT_COLORS, {
-      showUBackStrips: true,
+    const idleSvgOff = renderCube3dSvg(createIdleCubeStickers(), DEFAULT_COLORS, {
+      showUBackStrips: false,
       showBrdReveal: false,
-      hidden: false,
     });
-    expect((runningSvg.match(/data-strip=/g) || []).length).toBe(6);
-    expect(runningSvg).not.toContain('data-brd-strip=');
+    expect(idleSvgOff).not.toContain('data-strip=');
 
-    const stoppedNoBackSvg = renderCube3dSvg(stickers, DEFAULT_COLORS, {
+    const ufPattern = ALL_96_PATTERNS.find(
+      (p) => p.caseId === 'D_good' && p.edgePos === 'UF' && p.frontColor === 'G'
+    )!;
+    const ufStickers = createMaskedStickers(buildPatternCubeState(ufPattern), ufPattern, 'masked');
+
+    const stoppedUfOff = renderCube3dSvg(ufStickers, DEFAULT_COLORS, {
       showUBackStrips: false,
       showBrdReveal: true,
-      hidden: false,
+      revealEdgePos: 'UF',
     });
-    expect(stoppedNoBackSvg).not.toContain('data-strip=');
-    expect((stoppedNoBackSvg.match(/data-brd-strip=/g) || []).length).toBe(2);
-    expect(stoppedNoBackSvg).toContain('>B<');
-    expect(stoppedNoBackSvg).toContain('>D<');
+    expect(stoppedUfOff).not.toContain('data-strip=');
+    expect((stoppedUfOff.match(/data-brd-strip=/g) || []).length).toBe(2);
+    expect(stoppedUfOff).not.toContain('>B<');
+    expect(stoppedUfOff).not.toContain('>D<');
+    expect(stoppedUfOff).not.toContain('<text');
+
+    const stoppedUrOff = renderCube3dSvg(ufStickers, DEFAULT_COLORS, {
+      showUBackStrips: false,
+      showBrdReveal: true,
+      revealEdgePos: 'UR',
+    });
+    expect(stoppedUrOff).not.toContain('data-strip=');
+
+    const ubPattern = ALL_96_PATTERNS.find(
+      (p) => p.caseId === 'D_good' && p.edgePos === 'UB' && p.frontColor === 'G'
+    )!;
+    const ubStickers = createMaskedStickers(buildPatternCubeState(ubPattern), ubPattern, 'masked');
+    const stoppedUbOff = renderCube3dSvg(ubStickers, DEFAULT_COLORS, {
+      showUBackStrips: false,
+      showBrdReveal: true,
+      revealEdgePos: 'UB',
+    });
+    expect((stoppedUbOff.match(/data-strip=/g) || []).length).toBe(1);
+    expect(stoppedUbOff).toContain('data-strip="strip-B-1"');
+    expect((stoppedUbOff.match(/data-brd-strip=/g) || []).length).toBe(2);
+
+    const ulPattern = ALL_96_PATTERNS.find(
+      (p) => p.caseId === 'D_good' && p.edgePos === 'UL' && p.frontColor === 'G'
+    )!;
+    const ulStickers = createMaskedStickers(buildPatternCubeState(ulPattern), ulPattern, 'masked');
+    const stoppedUlOff = renderCube3dSvg(ulStickers, DEFAULT_COLORS, {
+      showUBackStrips: false,
+      showBrdReveal: true,
+      revealEdgePos: 'UL',
+    });
+    expect((stoppedUlOff.match(/data-strip=/g) || []).length).toBe(1);
+    expect(stoppedUlOff).toContain('data-strip="strip-L-1"');
+    expect((stoppedUlOff.match(/data-brd-strip=/g) || []).length).toBe(2);
   });
 });

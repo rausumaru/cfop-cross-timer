@@ -8,7 +8,8 @@ export type CornerSource = 'native';
 export type MaskMode = 'masked' | 'full';
 export type PracticeMode = 'timed' | 'review';
 export type ChartView = 'ao' | 'breakdown' | 'dist';
-export type BreakdownAxis = 'case' | 'front' | 'edge';
+export type BreakdownAxis = 'case' | 'right' | 'case_edge';
+export type SettingsTab = 'theme' | 'algs' | 'colors';
 
 export interface F2lBrdCaseDef {
   id: BaseCaseId;

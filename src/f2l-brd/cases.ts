@@ -13,7 +13,6 @@ import {
 } from '../shared/cube';
 import type {
   BaseCaseId,
-  CornerOrientation,
   CustomAlgsMap,
   DrillPattern,
   EdgePosition,
@@ -24,8 +23,8 @@ import type {
 export const BASE_CASES: readonly F2lBrdCaseDef[] = [
   {
     id: 'D_good',
-    label: 'D向き・EO良',
-    shortLabel: 'D・良',
+    label: '黄色面D向き・EO good',
+    shortLabel: 'D・good',
     orientation: 'D',
     eo: 'good',
     defaultBaseEdge: 'UR',
@@ -33,8 +32,8 @@ export const BASE_CASES: readonly F2lBrdCaseDef[] = [
   },
   {
     id: 'D_bad',
-    label: 'D向き・EO悪',
-    shortLabel: 'D・悪',
+    label: '黄色面D向き・EO bad',
+    shortLabel: 'D・bad',
     orientation: 'D',
     eo: 'bad',
     defaultBaseEdge: 'UL',
@@ -42,8 +41,8 @@ export const BASE_CASES: readonly F2lBrdCaseDef[] = [
   },
   {
     id: 'R_good',
-    label: 'R向き・EO良',
-    shortLabel: 'R・良',
+    label: '黄色面R向き・EO good',
+    shortLabel: 'R・good',
     orientation: 'R',
     eo: 'good',
     defaultBaseEdge: 'UR',
@@ -51,8 +50,8 @@ export const BASE_CASES: readonly F2lBrdCaseDef[] = [
   },
   {
     id: 'R_bad',
-    label: 'R向き・EO悪',
-    shortLabel: 'R・悪',
+    label: '黄色面R向き・EO bad',
+    shortLabel: 'R・bad',
     orientation: 'R',
     eo: 'bad',
     defaultBaseEdge: 'UB',
@@ -60,8 +59,8 @@ export const BASE_CASES: readonly F2lBrdCaseDef[] = [
   },
   {
     id: 'B_good',
-    label: 'B向き・EO良',
-    shortLabel: 'B・良',
+    label: '黄色面B向き・EO good',
+    shortLabel: 'B・good',
     orientation: 'B',
     eo: 'good',
     defaultBaseEdge: 'UR',
@@ -69,8 +68,8 @@ export const BASE_CASES: readonly F2lBrdCaseDef[] = [
   },
   {
     id: 'B_bad',
-    label: 'B向き・EO悪',
-    shortLabel: 'B・悪',
+    label: '黄色面B向き・EO bad',
+    shortLabel: 'B・bad',
     orientation: 'B',
     eo: 'bad',
     defaultBaseEdge: 'UF',
@@ -102,6 +101,7 @@ export const EDGE_POSITIONS: readonly EdgePosition[] = ['UF', 'UR', 'UB', 'UL'] 
 export const U_EDGE_CLOCKWISE_RING: readonly EdgePosition[] = ['UB', 'UR', 'UF', 'UL'] as const;
 
 export const FRONT_COLORS: readonly FrontColor[] = ['G', 'R', 'B', 'O'] as const;
+export const RIGHT_COLORS: readonly FrontColor[] = ['R', 'B', 'O', 'G'] as const;
 
 export const FRONT_COLOR_LABELS: Readonly<Record<FrontColor, string>> = {
   G: '緑',
@@ -110,11 +110,14 @@ export const FRONT_COLOR_LABELS: Readonly<Record<FrontColor, string>> = {
   O: '橙',
 };
 
-export const ORIENTATION_LABELS: Readonly<Record<CornerOrientation, string>> = {
-  D: 'D面向き (下)',
-  R: 'R面向き (右)',
-  B: 'B面向き (奥)',
-};
+export const SIDE_COLOR_LABELS = FRONT_COLOR_LABELS;
+
+export function getRightColorForFront(
+  frontColor: FrontColor,
+  crossColor: CrossColor = 'Y'
+): FrontColor {
+  return getOrientationByFrontColor(frontColor, crossColor).R as FrontColor;
+}
 
 export const ALL_96_PATTERNS: readonly DrillPattern[] = (() => {
   const list: DrillPattern[] = [];
@@ -358,7 +361,7 @@ export function verifyCustomAlgForCase(
       return {
         valid: false,
         detectedBaseEdge: pos,
-        reason: `エッジEO（${expectedGood ? '良' : '悪'}）が一致しません`,
+        reason: `エッジEO（${expectedGood ? 'good' : 'bad'}）が一致しません`,
       };
     }
 
@@ -374,6 +377,21 @@ export function verifyCustomAlgForCase(
     valid: false,
     detectedBaseEdge: null,
     reason: 'BRエッジがU層に見つかりません',
+  };
+}
+
+export function splitLeadingAuf(alg: string): { preAuf: PreAufMove; bodyAlg: string } {
+  const parts = alg.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0] ?? '';
+  if (first === 'U' || first === "U'" || first === 'U2') {
+    return {
+      preAuf: first,
+      bodyAlg: parts.slice(1).join(' '),
+    };
+  }
+  return {
+    preAuf: '',
+    bodyAlg: parts.join(' '),
   };
 }
 
@@ -397,20 +415,41 @@ export function synthesizeSolutionAlg(
     fullAlg = preAuf ? `${preAuf} ${rawAlg}` : rawAlg;
   }
 
-  const parts = fullAlg.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0] ?? '';
-  if (first === 'U' || first === "U'" || first === 'U2') {
-    return {
-      fullAlg,
-      preAuf: first,
-      bodyAlg: parts.slice(1).join(' '),
-    };
-  }
+  const split = splitLeadingAuf(fullAlg);
   return {
     fullAlg,
-    preAuf: '',
-    bodyAlg: fullAlg,
+    preAuf: split.preAuf,
+    bodyAlg: split.bodyAlg,
   };
+}
+
+const CROSS_EDGE_COORDS: ReadonlyArray<[FaceIndex, number]> = [
+  [3, 1],
+  [2, 7],
+  [3, 5],
+  [1, 7],
+  [3, 7],
+  [5, 7],
+  [3, 3],
+  [4, 7],
+];
+
+export function createIdleCubeStickers(
+  frontColor: FrontColor = 'G',
+  crossColor: CrossColor = 'Y'
+): StickerColor[][] {
+  const solved = createSolvedCube(getOrientationByFrontColor(frontColor, crossColor));
+  const masked: StickerColor[][] = Array.from({ length: 6 }, () =>
+    Array<StickerColor>(9).fill('X')
+  );
+
+  for (let f = 0; f < 6; f++) {
+    masked[f][4] = solved[f][4];
+  }
+  for (const [f, idx] of CROSS_EDGE_COORDS) {
+    masked[f][idx] = solved[f][idx];
+  }
+  return masked;
 }
 
 export function createMaskedStickers(
@@ -432,17 +471,7 @@ export function createMaskedStickers(
   }
 
   // 4 cross edges (DF, DR, DB, DL)
-  const crossCoords: ReadonlyArray<[FaceIndex, number]> = [
-    [3, 1],
-    [2, 7],
-    [3, 5],
-    [1, 7],
-    [3, 7],
-    [5, 7],
-    [3, 3],
-    [4, 7],
-  ];
-  for (const [f, idx] of crossCoords) {
+  for (const [f, idx] of CROSS_EDGE_COORDS) {
     masked[f][idx] = cube[f][idx];
   }
 

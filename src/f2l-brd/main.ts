@@ -1,6 +1,7 @@
 import '../shared/theme.css';
 
 import {
+  drawCaseEdgeMatrixSvg,
   drawHorizontalBarBreakdownSvg,
   drawStackedHistogramSvg,
   drawTrendSeriesSvg,
@@ -18,17 +19,19 @@ import {
 } from '../shared/colors';
 import { parseAlgorithm } from '../shared/cube';
 import { formatTime } from '../shared/stats';
-import { applyUiTheme, isValidUiTheme } from '../shared/storage';
+import { applyUiTheme, type UiTheme } from '../shared/storage';
 import {
   ALL_96_PATTERNS,
   BASE_CASES,
   BASE_CASE_MAP,
   DEFAULT_ALGS,
-  FRONT_COLOR_LABELS,
-  ORIENTATION_LABELS,
+  SIDE_COLOR_LABELS,
   buildPatternCubeState,
+  createIdleCubeStickers,
   createMaskedStickers,
+  getRightColorForFront,
   pickNextPattern,
+  splitLeadingAuf,
   synthesizeSolutionAlg,
   verifyCustomAlgForCase,
 } from './cases';
@@ -36,6 +39,7 @@ import { renderCube3dSvg } from './cube3d';
 import {
   computeAoTrendSeries,
   computeBreakdown,
+  computeCaseEdgeMatrix,
   computeF2lBrdSummary,
   computeRowAo12,
 } from './stats';
@@ -56,11 +60,23 @@ import type {
   F2lBrdSettings,
   F2lBrdSolve,
   PracticeMode,
+  SettingsTab,
 } from './types';
 
 type TimerState = 'IDLE' | 'HOLDING' | 'RUNNING' | 'STOPPED';
 
 const SAMPLE_PREVIEW_PATTERN: DrillPattern = ALL_96_PATTERNS[0]; // D_good, UF, Green
+
+const THEME_OPTIONS: ReadonlyArray<{
+  id: UiTheme;
+  label: string;
+  c1: string;
+  c2: string;
+}> = [
+  { id: 'cstimer-blue', label: 'ブルー', c1: '#1e40af', c2: '#dbe8f6' },
+  { id: 'cstimer-warm', label: 'クリーム', c1: '#92400e', c2: '#eee3ce' },
+  { id: 'cstimer-dark', label: 'ダーク', c1: '#0f172a', c2: '#38bdf8' },
+];
 
 let settings: F2lBrdSettings = loadSettings();
 let palette: ColorPalette = loadColors();
@@ -77,25 +93,24 @@ let pointerActive = false;
 let expandedSolveIndex: number | null = null;
 let lastRenderedTimerText = '';
 let activeColorKey: ColorKey = 'W';
+let activeSettingsTab: SettingsTab = 'theme';
 let clearConfirmTimer: number | null = null;
 
 const hiddenChartSeries = new Set<string>(settings.hiddenChartSeries);
 
-// DOM Elements
-const uiThemeSelectEl = document.getElementById('uiThemeSelect') as HTMLSelectElement;
-const practiceModeSelectEl = document.getElementById('practiceModeSelect') as HTMLSelectElement;
+// Header Elements
+const practiceModeToggleEl = document.getElementById('practiceModeToggle') as HTMLDivElement;
 const uBackToggleEl = document.getElementById('uBackToggle') as HTMLButtonElement;
-const algEditorToggleEl = document.getElementById('algEditorToggle') as HTMLButtonElement;
-const colorSettingsToggleEl = document.getElementById('colorSettingsToggle') as HTMLButtonElement;
+const settingsModalToggleEl = document.getElementById('settingsModalToggle') as HTMLButtonElement;
 
+// Left Sidebar Elements
 const statsGridEl = document.getElementById('statsGrid') as HTMLDivElement;
 const historyBodyEl = document.getElementById('historyBody') as HTMLTableSectionElement;
 const clearHistoryBtnEl = document.getElementById('clearHistoryBtn') as HTMLButtonElement;
 
+// Drill Stage Elements
 const drillStageEl = document.getElementById('drillStage') as HTMLElement;
 const cube3dSvgEl = document.getElementById('cube3dSvg') as unknown as SVGSVGElement;
-const stateLabelEl = document.getElementById('stateLabel') as HTMLSpanElement;
-const patternContextBadgeEl = document.getElementById('patternContextBadge') as HTMLSpanElement;
 const timedReadoutEl = document.getElementById('timedReadout') as HTMLDivElement;
 const timerDisplayEl = document.getElementById('timerDisplay') as HTMLDivElement;
 const quickActionsEl = document.getElementById('quickActions') as HTMLDivElement;
@@ -105,25 +120,32 @@ const reviewControlsEl = document.getElementById('reviewControls') as HTMLDivEle
 const reviewRevealBtnEl = document.getElementById('reviewRevealBtn') as HTMLButtonElement;
 const reviewNextBtnEl = document.getElementById('reviewNextBtn') as HTMLButtonElement;
 const answerBoxEl = document.getElementById('answerBox') as HTMLDivElement;
-const drillHintEl = document.getElementById('drillHint') as HTMLParagraphElement;
+const idlePromptEl = document.getElementById('idlePrompt') as HTMLDivElement;
 
+// Chart Elements
 const chartViewTabsEl = document.getElementById('chartViewTabs') as HTMLDivElement;
 const breakdownAxisTabsEl = document.getElementById('breakdownAxisTabs') as HTMLDivElement;
 const chartLegendEl = document.getElementById('chartLegend') as HTMLSpanElement;
 const trendChartEl = document.getElementById('trendChart') as unknown as SVGSVGElement;
 
-// Modals
-const algEditorModalEl = document.getElementById('algEditorModal') as HTMLDivElement;
+// Unified Settings Modal Elements
+const settingsModalEl = document.getElementById('settingsModal') as HTMLDivElement;
+const closeSettingsBtnEl = document.getElementById('closeSettingsBtn') as HTMLButtonElement;
+const settingsTabsEl = document.getElementById('settingsTabs') as HTMLDivElement;
+const settingsPaneThemeEl = document.getElementById('settingsPaneTheme') as HTMLDivElement;
+const settingsPaneAlgsEl = document.getElementById('settingsPaneAlgs') as HTMLDivElement;
+const settingsPaneColorsEl = document.getElementById('settingsPaneColors') as HTMLDivElement;
+const settingsFooterEl = document.getElementById('settingsFooter') as HTMLDivElement;
+const settingsFooterAlgsEl = document.getElementById('settingsFooterAlgs') as HTMLDivElement;
+const settingsFooterColorsEl = document.getElementById('settingsFooterColors') as HTMLDivElement;
+
+const themeCardsGridEl = document.getElementById('themeCardsGrid') as HTMLDivElement;
 const algEditorListEl = document.getElementById('algEditorList') as HTMLDivElement;
 const algEditorErrorEl = document.getElementById('algEditorError') as HTMLDivElement;
-const closeAlgEditorBtnEl = document.getElementById('closeAlgEditorBtn') as HTMLButtonElement;
-const cancelAlgsBtnEl = document.getElementById('cancelAlgsBtn') as HTMLButtonElement;
 const resetAllAlgsBtnEl = document.getElementById('resetAllAlgsBtn') as HTMLButtonElement;
 const saveAlgsBtnEl = document.getElementById('saveAlgsBtn') as HTMLButtonElement;
 
-const colorPanelEl = document.getElementById('colorSettingsPanel') as HTMLDivElement;
 const colorInputsGridEl = document.getElementById('colorInputsGrid') as HTMLDivElement;
-const closeColorsBtnEl = document.getElementById('closeColorsBtn') as HTMLButtonElement;
 const resetColorsBtnEl = document.getElementById('resetColorsBtn') as HTMLButtonElement;
 const hslHEl = document.getElementById('hslH') as HTMLInputElement;
 const hslSEl = document.getElementById('hslS') as HTMLInputElement;
@@ -146,10 +168,7 @@ function persistSettings(): void {
 }
 
 function isModalOpen(): boolean {
-  return (
-    !algEditorModalEl.classList.contains('hidden') ||
-    !colorPanelEl.classList.contains('hidden')
-  );
+  return !settingsModalEl.classList.contains('hidden');
 }
 
 function setTimerTextIfChanged(text: string): void {
@@ -167,19 +186,41 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function renderPracticeModeToggle(): void {
+  practiceModeToggleEl
+    .querySelectorAll<HTMLButtonElement>('button[data-practice-mode]')
+    .forEach((btn) => {
+      const active = btn.dataset.practiceMode === settings.practiceMode;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.className = active
+        ? 'px-2.5 py-0.5 rounded-md font-semibold transition cursor-pointer bg-white text-[var(--header-bg)]'
+        : 'px-2.5 py-0.5 rounded-md font-medium transition cursor-pointer text-white/90 hover:text-white';
+    });
+}
+
+function renderUBackToggle(): void {
+  const on = settings.showUBackStrips;
+  uBackToggleEl.textContent = on ? 'U奥帯: ON' : 'U奥帯: OFF';
+  uBackToggleEl.setAttribute('aria-pressed', on ? 'true' : 'false');
+  uBackToggleEl.className = `px-2.5 py-0.5 rounded-lg font-medium transition cursor-pointer border whitespace-nowrap ${
+    on
+      ? 'border-white/30 bg-white/20 text-white hover:bg-white/30'
+      : 'border-white/15 bg-transparent text-white/70 hover:text-white'
+  }`;
+}
+
 function renderCubeDisplay(): void {
   const isReview = settings.practiceMode === 'review';
-  const hidden = !isReview && (timerState === 'IDLE' || timerState === 'HOLDING');
+  const showIdleCube =
+    (!isReview && (timerState === 'IDLE' || timerState === 'HOLDING')) || !currentPattern;
   const showBrdReveal = isReview
     ? reviewAnswerShown && currentPattern !== null
     : timerState === 'STOPPED' && currentPattern !== null;
 
-  if (hidden || !currentPattern) {
-    cube3dSvgEl.innerHTML = renderCube3dSvg([], palette, {
+  if (showIdleCube || !currentPattern) {
+    cube3dSvgEl.innerHTML = renderCube3dSvg(createIdleCubeStickers(), palette, {
       showUBackStrips: settings.showUBackStrips,
       showBrdReveal: false,
-      hidden: true,
-      hiddenPrompt: timerState === 'HOLDING' ? '離すと出題開始！' : 'Space で出題開始',
     });
   } else {
     const cube = buildPatternCubeState(currentPattern);
@@ -187,20 +228,28 @@ function renderCubeDisplay(): void {
     cube3dSvgEl.innerHTML = renderCube3dSvg(stickers, palette, {
       showUBackStrips: settings.showUBackStrips,
       showBrdReveal,
-      hidden: false,
+      revealEdgePos: currentPattern.edgePos,
     });
   }
 
-  // Also refresh sample preview if color modal is open
-  if (!colorPanelEl.classList.contains('hidden')) {
+  // Also refresh sample preview when color settings tab is visible
+  if (isModalOpen() && activeSettingsTab === 'colors') {
     const sampleCube = buildPatternCubeState(SAMPLE_PREVIEW_PATTERN);
     const sampleStickers = createMaskedStickers(sampleCube, SAMPLE_PREVIEW_PATTERN, 'masked');
     sampleCube3dSvgEl.innerHTML = renderCube3dSvg(sampleStickers, palette, {
       showUBackStrips: settings.showUBackStrips,
       showBrdReveal: true,
-      hidden: false,
+      revealEdgePos: SAMPLE_PREVIEW_PATTERN.edgePos,
     });
   }
+}
+
+function renderAlgWithAufBadge(alg: string): string {
+  const { preAuf, bodyAlg } = splitLeadingAuf(alg);
+  const preAufHtml = preAuf
+    ? `<span class="px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)] font-bold mr-1">${escapeHtml(preAuf)}</span>`
+    : '';
+  return `${preAufHtml}<span>${escapeHtml(bodyAlg)}</span>`;
 }
 
 function renderAnswerBox(): void {
@@ -210,143 +259,55 @@ function renderAnswerBox(): void {
     (isReview ? reviewAnswerShown : timerState === 'STOPPED');
 
   if (!showAnswer || !currentPattern) {
-    const msg = isReview
-      ? '局面を確認し、A / Space で答え合わせを表示します'
-      : timerState === 'RUNNING'
-        ? '手順を回し終えたら任意のキーで停止 → 答え合わせを表示'
-        : '計測停止後に向き・正面色・エッジ位置・先頭AUF付き手順を表示します';
-    answerBoxEl.innerHTML = `
-      <div class="text-xs text-[var(--muted-foreground)] text-center py-4">
-        ${escapeHtml(msg)}
-      </div>
-    `;
+    answerBoxEl.classList.add('hidden');
+    answerBoxEl.innerHTML = '';
     return;
   }
 
   const baseCase = BASE_CASE_MAP[currentPattern.caseId];
-  const cube = buildPatternCubeState(currentPattern);
-  const dSticker = cube[3][8];
-  const bSticker = cube[5][6];
-  const rSticker = cube[1][8];
-  const frontHex = palette[currentPattern.frontColor];
-  const frontName = FRONT_COLOR_LABELS[currentPattern.frontColor];
-  const { fullAlg, preAuf, bodyAlg } = synthesizeSolutionAlg(currentPattern, algs);
+  const { fullAlg } = synthesizeSolutionAlg(currentPattern, algs);
 
-  const preAufHtml = preAuf
-    ? `<span class="px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)] font-bold">${escapeHtml(preAuf)}</span> `
-    : '';
-
+  answerBoxEl.classList.remove('hidden');
   answerBoxEl.innerHTML = `
-    <div class="flex flex-wrap items-center justify-between gap-1.5">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-xs font-bold px-2 py-0.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)]">
-          ${escapeHtml(baseCase.label)}
-        </span>
-        <span class="text-[11px] px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] inline-flex items-center gap-1">
-          <span class="w-2.5 h-2.5 rounded-sm border border-[var(--border)] inline-block" style="background-color: ${escapeHtml(frontHex)};"></span>
-          正面: <strong>${escapeHtml(frontName)}</strong>
-        </span>
-        <span class="text-[11px] px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)]">
-          エッジ: <strong class="font-mono">${escapeHtml(currentPattern.edgePos)}</strong>
-        </span>
-      </div>
-      <span class="text-[10px] text-[var(--muted-foreground)]">
-        ${escapeHtml(ORIENTATION_LABELS[baseCase.orientation])}
+    <div class="flex items-center gap-2">
+      <span class="text-xs font-bold px-2.5 py-0.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)]">
+        ${escapeHtml(baseCase.label)}
       </span>
     </div>
-
-    <div class="flex items-center justify-between gap-2 bg-[var(--card)] border border-[var(--border)] rounded-lg px-2.5 py-1.5">
-      <div class="font-mono text-sm sm:text-base font-semibold tracking-wide break-words select-all leading-snug">
-        ${preAufHtml}<span>${escapeHtml(bodyAlg)}</span>
-      </div>
-      <button id="copyAnswerAlgBtn" type="button" class="shrink-0 text-[10px] px-2 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">
-        コピー
-      </button>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
-      <span>BRDコーナー色:</span>
-      <span class="inline-flex items-center gap-1">
-        R(表) <span class="w-3 h-3 rounded-sm border border-[var(--border)] inline-block" style="background-color:${escapeHtml(palette[rSticker])};"></span>
-      </span>
-      <span class="inline-flex items-center gap-1 font-medium text-[var(--foreground)]">
-        B(奥帯) <span class="w-3 h-3 rounded-sm border border-[var(--border)] inline-block" style="background-color:${escapeHtml(palette[bSticker])};"></span>
-      </span>
-      <span class="inline-flex items-center gap-1 font-medium text-[var(--foreground)]">
-        D(下帯) <span class="w-3 h-3 rounded-sm border border-[var(--border)] inline-block" style="background-color:${escapeHtml(palette[dSticker])};"></span>
-      </span>
+    <div class="font-mono text-base font-semibold tracking-wide break-words leading-snug">
+      ${renderAlgWithAufBadge(fullAlg)}
     </div>
   `;
-
-  const copyBtn = document.getElementById('copyAnswerAlgBtn');
-  if (copyBtn) {
-    copyBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      (e.currentTarget as HTMLButtonElement).blur();
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard
-          .writeText(fullAlg)
-          .then(() => {
-            copyBtn.textContent = 'OK!';
-            window.setTimeout(() => {
-              copyBtn.textContent = 'コピー';
-            }, 1000);
-          })
-          .catch(() => {});
-      }
-    });
-  }
 }
 
 function renderStageControls(): void {
   const isReview = settings.practiceMode === 'review';
   timedReadoutEl.classList.toggle('hidden', isReview);
   reviewControlsEl.classList.toggle('hidden', !isReview);
+  idlePromptEl.classList.toggle('hidden', isReview || timerState !== 'IDLE');
 
   timerDisplayEl.className =
-    'font-mono tabular-nums text-4xl sm:text-5xl font-bold tracking-tight leading-none';
+    'font-mono tabular-nums text-5xl font-bold tracking-tight leading-none';
 
   if (isReview) {
-    stateLabelEl.textContent = reviewAnswerShown ? '答え表示中' : '確認練習';
-    patternContextBadgeEl.textContent = currentPattern
-      ? `正面: ${FRONT_COLOR_LABELS[currentPattern.frontColor]} / エッジ: ${currentPattern.edgePos}`
-      : '全96パターン';
-    reviewRevealBtnEl.textContent = reviewAnswerShown
-      ? '答えを隠す (A)'
-      : '答えを表示 (A / Space)';
-    drillHintEl.textContent = 'A / Space: 答え表示切替 ・ Enter / N: 次の局面（記録は残りません）';
+    reviewRevealBtnEl.classList.toggle('hidden', reviewAnswerShown);
     renderCubeDisplay();
     renderAnswerBox();
     return;
   }
 
   if (timerState === 'IDLE') {
-    stateLabelEl.textContent = '待機中';
-    patternContextBadgeEl.textContent = '全96パターン';
     setTimerTextIfChanged('0.00');
-    quickActionsEl.classList.add('opacity-0', 'pointer-events-none');
-    drillHintEl.textContent = 'Space を押して離すと出題・計測開始（画面タップも可）';
+    quickActionsEl.classList.add('hidden');
   } else if (timerState === 'HOLDING') {
-    stateLabelEl.textContent = '準備OK';
-    patternContextBadgeEl.textContent = '離すとスタート';
     timerDisplayEl.classList.add('text-[var(--success)]');
     lastRenderedTimerText = '';
     setTimerTextIfChanged('0.00');
-    quickActionsEl.classList.add('opacity-0', 'pointer-events-none');
-    drillHintEl.textContent = 'Space を離すと出題と計測を同時に開始します（Escでキャンセル）';
+    quickActionsEl.classList.add('hidden');
   } else if (timerState === 'RUNNING') {
-    stateLabelEl.textContent = '計測中';
-    patternContextBadgeEl.textContent = currentPattern
-      ? `正面: ${FRONT_COLOR_LABELS[currentPattern.frontColor]}`
-      : '計測中';
-    quickActionsEl.classList.add('opacity-0', 'pointer-events-none');
-    drillHintEl.textContent = '任意のキー（または画面タップ）で停止＆答え合わせ';
+    quickActionsEl.classList.add('hidden');
   } else {
-    stateLabelEl.textContent = '計測完了';
     const latest = solves[solves.length - 1];
-    patternContextBadgeEl.textContent = currentPattern
-      ? `正面: ${FRONT_COLOR_LABELS[currentPattern.frontColor]} / ${currentPattern.edgePos}`
-      : '計測完了';
     if (latest) {
       if (latest.penalty === 'DNF') {
         timerDisplayEl.classList.add('text-[var(--error)]');
@@ -357,8 +318,7 @@ function renderStageControls(): void {
         btnDnfEl.classList.remove('bg-[var(--secondary)]', 'font-bold');
       }
     }
-    quickActionsEl.classList.remove('opacity-0', 'pointer-events-none');
-    drillHintEl.textContent = 'Space で次の問題へ / D: DNF切替 / Backspace・Del: 削除';
+    quickActionsEl.classList.remove('hidden');
   }
 
   renderCubeDisplay();
@@ -375,15 +335,20 @@ function statCardHtml(
 ): string {
   const titleHtml = titleAttr ? ` title="${escapeHtml(titleAttr)}"` : '';
   return `
-    <div class="bg-[var(--background)]/70 border border-[var(--border)] rounded-lg py-1.5 px-1.5 ${borderAccent}"${titleHtml}>
-      <div class="text-[10px] text-[var(--muted-foreground)] leading-tight truncate">${escapeHtml(label)}</div>
+    <div class="bg-[var(--background)]/70 border border-[var(--border)] rounded-lg py-1 px-1.5 border-t-2 ${borderAccent}"${titleHtml}>
+      <div class="text-xs text-[var(--muted-foreground)] leading-tight truncate">${escapeHtml(label)}</div>
       <div class="font-mono tabular-nums text-base font-bold leading-tight mt-0.5 ${valColor}">${escapeHtml(value)}</div>
-      <div class="font-mono tabular-nums text-[10px] text-[var(--muted-foreground)] leading-tight mt-0.5 truncate">${escapeHtml(sub)}</div>
+      <div class="font-mono tabular-nums text-xs text-[var(--muted-foreground)] leading-tight truncate">${escapeHtml(sub)}</div>
     </div>
   `;
 }
 
 function renderStatsAndHistory(): void {
+  const isEmpty = solves.length === 0;
+  clearHistoryBtnEl.disabled = isEmpty;
+  clearHistoryBtnEl.classList.toggle('opacity-40', isEmpty);
+  clearHistoryBtnEl.classList.toggle('pointer-events-none', isEmpty);
+
   const summary = computeF2lBrdSummary(solves);
   const ao5Str = summary.ao5.current === null ? '-' : formatTime(summary.ao5.current);
   const ao5BestStr = summary.ao5.best === null ? '-' : formatTime(summary.ao5.best);
@@ -391,14 +356,22 @@ function renderStatsAndHistory(): void {
   const ao12BestStr = summary.ao12.best === null ? '-' : formatTime(summary.ao12.best);
   const ao50Str = summary.ao50.current === null ? '-' : formatTime(summary.ao50.current);
   const ao50BestStr = summary.ao50.best === null ? '-' : formatTime(summary.ao50.best);
-  const rateStr = summary.successRate === null ? '-' : `${summary.successRate.toFixed(1)}%`;
+
+  let trialSubText = '成功 -・DNF 0';
+  if (summary.total > 0) {
+    const pct =
+      summary.dnf === 0
+        ? 100
+        : Math.min(99, Math.round(summary.successRate ?? 0));
+    trialSubText = `成功 ${pct}%・DNF ${summary.dnf}`;
+  }
 
   statsGridEl.innerHTML = [
     statCardHtml(
       'Ao5',
       ao5Str,
       `Best ${ao5BestStr}`,
-      'border-t-2 border-t-[var(--chart-1)]',
+      'border-t-[var(--chart-1)]',
       '',
       '直近5回のWCA平均 / 下段はセッションBest'
     ),
@@ -406,7 +379,7 @@ function renderStatsAndHistory(): void {
       'Ao12',
       ao12Str,
       `Best ${ao12BestStr}`,
-      'border-t-2 border-t-[var(--primary)]',
+      'border-t-[var(--primary)]',
       'text-[var(--primary)]',
       '直近12回のWCA平均 / 下段はセッションBest'
     ),
@@ -414,23 +387,23 @@ function renderStatsAndHistory(): void {
       'Ao50',
       ao50Str,
       `Best ${ao50BestStr}`,
-      'border-t-2 border-t-[var(--chart-2)]',
+      'border-t-[var(--chart-2)]',
       '',
       '直近50回のWCA平均 / 下段はセッションBest'
     ),
     statCardHtml(
-      '総試行回数',
+      '試行',
       `${summary.total}`,
-      `DNF ${summary.dnf} / ${rateStr}`,
-      'border-t-2 border-t-[var(--success)]',
+      trialSubText,
+      'border-t-[var(--success)]',
       'text-[var(--success)]',
-      '総試行回数 / 下段はDNF数と成功率'
+      '総試行回数 / 下段は成功率とDNF数'
     ),
   ].join('');
 
   if (solves.length === 0) {
     historyBodyEl.innerHTML =
-      '<tr><td colspan="5" class="py-6 text-center text-[var(--muted-foreground)]">まだ記録がありません</td></tr>';
+      '<tr><td colspan="5" class="py-6 text-center text-[var(--muted-foreground)]">記録なし</td></tr>';
   } else {
     const rows: string[] = [];
     for (let i = solves.length - 1; i >= 0; i--) {
@@ -441,21 +414,23 @@ function renderStatsAndHistory(): void {
       const ao12Cell = ao12Val === null ? '-' : formatTime(ao12Val);
       const timeCell = isDnf ? 'DNF' : formatTime(s.timeMs);
       const caseDef = BASE_CASE_MAP[s.caseId];
-      const frontHex = palette[s.frontColor];
+      const rightColor = getRightColorForFront(s.frontColor);
+      const rightHex = palette[rightColor];
+      const rightName = SIDE_COLOR_LABELS[rightColor];
       const penClass = isDnf ? 'text-[var(--error)]' : '';
 
       rows.push(`
-        <tr data-row-index="${i}" class="hover:bg-[var(--background)]/60 cursor-pointer ${isOpen ? 'bg-[var(--background)]/60' : ''}" title="クリックで詳細を表示">
+        <tr data-row-index="${i}" class="hover:bg-[var(--background)]/60 cursor-pointer ${isOpen ? 'bg-[var(--background)]/60' : ''}">
           <td class="py-1 px-2 text-[var(--muted-foreground)] font-mono">${i + 1}</td>
           <td class="py-1 px-1.5 font-mono font-semibold tabular-nums ${penClass}">${escapeHtml(timeCell)}</td>
           <td class="py-1 px-1.5 font-mono tabular-nums text-[var(--muted-foreground)]">${escapeHtml(ao12Cell)}</td>
           <td class="py-1 px-1.5 whitespace-nowrap">
-            <span class="inline-flex items-center gap-1">
-              <span class="w-2 h-2 rounded-full border border-[var(--border)] shrink-0" style="background-color:${escapeHtml(frontHex)};"></span>
+            <span class="inline-flex items-center gap-1" title="R面: ${escapeHtml(rightName)}">
+              <span class="w-2 h-2 rounded-full border border-[var(--border)] shrink-0" style="background-color:${escapeHtml(rightHex)};"></span>
               <span>${escapeHtml(caseDef.shortLabel)}</span>
             </span>
           </td>
-          <td class="py-1 px-1.5 text-right whitespace-nowrap space-x-0.5 text-[10px]">
+          <td class="py-1 px-1.5 text-right whitespace-nowrap space-x-0.5">
             <button data-action="dnf" data-index="${i}" type="button" class="px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer ${isDnf ? 'bg-[var(--secondary)] font-bold' : ''}" title="DNF切替">DNF</button>
             <button data-action="delete" data-index="${i}" type="button" class="px-1 py-0.5 rounded text-[var(--error)] hover:bg-[var(--secondary)] cursor-pointer" title="削除">×</button>
           </td>
@@ -463,24 +438,23 @@ function renderStatsAndHistory(): void {
       `);
 
       if (isOpen) {
-        const frontName = FRONT_COLOR_LABELS[s.frontColor];
         rows.push(`
           <tr class="bg-[var(--background)]/90">
-            <td colspan="5" class="px-2.5 py-1.5 text-[11px] space-y-1">
+            <td colspan="5" class="px-2.5 py-1.5 text-xs space-y-1">
               <div class="flex flex-wrap items-center gap-1.5 text-[var(--muted-foreground)]">
                 <span class="font-semibold text-[var(--foreground)]">${escapeHtml(caseDef.label)}</span>
                 <span>・</span>
                 <span class="inline-flex items-center gap-1">
-                  正面:
-                  <span class="w-2.5 h-2.5 rounded-sm border border-[var(--border)] inline-block" style="background-color:${escapeHtml(frontHex)};"></span>
-                  <strong class="text-[var(--foreground)]">${escapeHtml(frontName)}</strong>
+                  R面:
+                  <span class="w-2.5 h-2.5 rounded-sm border border-[var(--border)] inline-block" style="background-color:${escapeHtml(rightHex)};"></span>
+                  <strong class="text-[var(--foreground)]">${escapeHtml(rightName)}</strong>
                 </span>
                 <span>・</span>
                 <span>エッジ: <strong class="font-mono text-[var(--foreground)]">${escapeHtml(s.edgePos)}</strong></span>
               </div>
               <div class="flex items-center justify-between gap-2">
-                <span class="font-mono text-[11px] text-[var(--foreground)] select-all break-all">${escapeHtml(s.algUsed)}</span>
-                <button data-action="copy" data-index="${i}" type="button" class="shrink-0 text-[10px] px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">コピー</button>
+                <span class="font-mono text-xs text-[var(--foreground)] select-all break-words">${renderAlgWithAufBadge(s.algUsed)}</span>
+                <button data-action="copy" data-index="${i}" type="button" class="shrink-0 text-xs px-1.5 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">コピー</button>
               </div>
             </td>
           </tr>
@@ -498,7 +472,7 @@ function legendBtnHtml(key: string, colorClass: string, label: string): string {
   const stateCls = off
     ? 'opacity-40 border-transparent hover:opacity-75 hover:border-[var(--border)]'
     : 'bg-[var(--background)] border-[var(--border)] font-semibold';
-  return `<button type="button" data-series-key="${key}" aria-pressed="${!off}" class="${colorClass} px-1.5 py-0.5 rounded border text-[11px] leading-none cursor-pointer transition ${stateCls}" title="クリックで表示切替">${label}</button>`;
+  return `<button type="button" data-series-key="${key}" aria-pressed="${!off}" class="${colorClass} px-1.5 py-0.5 rounded border text-xs leading-none cursor-pointer transition ${stateCls}" title="クリックで表示切替">${label}</button>`;
 }
 
 function updateChartHeader(): void {
@@ -525,14 +499,11 @@ function updateChartHeader(): void {
 
   if (activeView === 'ao') {
     chartLegendEl.innerHTML =
-      legendBtnHtml('ao12', 'text-[var(--chart-2)]', '― Ao12') +
       legendBtnHtml('ao5', 'text-[var(--chart-1)]', '― Ao5') +
+      legendBtnHtml('ao12', 'text-[var(--chart-2)]', '― Ao12') +
       legendBtnHtml('ao50', 'text-[var(--success)]', '― Ao50');
   } else if (activeView === 'breakdown') {
-    chartLegendEl.innerHTML =
-      '<span class="text-[var(--chart-1)]">■ 平均(OK)</span>' +
-      '<span class="text-[var(--warning)]">■ 最遅</span>' +
-      '<span class="text-[var(--muted-foreground)]">(試行 / DNF)</span>';
+    chartLegendEl.innerHTML = '';
   } else {
     chartLegendEl.innerHTML =
       '<span class="text-[var(--chart-1)]">■ 成功</span><span class="text-[var(--error)]">■ DNF</span>';
@@ -541,6 +512,7 @@ function updateChartHeader(): void {
 
 function renderChart(): void {
   updateChartHeader();
+
   if (settings.chartView === 'ao') {
     const { ao5, ao12, ao50 } = computeAoTrendSeries(solves);
     let emptyText = '6回以上記録すると Ao 推移が表示されます';
@@ -557,18 +529,25 @@ function renderChart(): void {
     drawTrendSeriesSvg(
       trendChartEl,
       [
-        { key: 'ao5', pts: ao5, color: 'var(--chart-1)', strokeWidth: 1.8 },
-        { key: 'ao12', anchor: true, pts: ao12, color: 'var(--chart-2)', strokeWidth: 2.5 },
+        { key: 'ao5', pts: ao5, color: 'var(--chart-1)', strokeWidth: 2 },
+        { key: 'ao12', anchor: true, pts: ao12, color: 'var(--chart-2)', strokeWidth: 2.8 },
         { key: 'ao50', anchor: true, pts: ao50, color: 'var(--success)', strokeWidth: 2.5 },
       ],
       hiddenChartSeries,
       { robustScale: true, emptyText }
     );
   } else if (settings.chartView === 'breakdown') {
-    const items = computeBreakdown(solves, settings.breakdownAxis, palette);
-    drawHorizontalBarBreakdownSvg(trendChartEl, items, {
-      emptyText: '記録が増えると内訳分析が表示されます',
-    });
+    if (settings.breakdownAxis === 'case_edge') {
+      const matrixRows = computeCaseEdgeMatrix(solves);
+      drawCaseEdgeMatrixSvg(trendChartEl, matrixRows, {
+        emptyText: '記録が増えると内訳が表示されます',
+      });
+    } else {
+      const items = computeBreakdown(solves, settings.breakdownAxis, palette);
+      drawHorizontalBarBreakdownSvg(trendChartEl, items, {
+        emptyText: '記録が増えると内訳が表示されます',
+      });
+    }
   } else {
     const pts = solves
       .map((s) => ({
@@ -582,7 +561,7 @@ function renderChart(): void {
   }
 }
 
-// Timer Actions
+// Timer & Practice Actions
 function enterHolding(): void {
   timerState = 'HOLDING';
   renderStageControls();
@@ -644,12 +623,14 @@ function advanceReviewPattern(): void {
   renderStageControls();
 }
 
-function toggleReviewAnswer(): void {
+function revealReviewAnswer(): void {
   if (!currentPattern) {
     currentPattern = pickNextPattern(null);
   }
-  reviewAnswerShown = !reviewAnswerShown;
-  renderStageControls();
+  if (!reviewAnswerShown) {
+    reviewAnswerShown = true;
+    renderStageControls();
+  }
 }
 
 function toggleSolveDnf(index: number): void {
@@ -670,6 +651,9 @@ function deleteSolveAt(index: number): void {
   if (expandedSolveIndex === index) expandedSolveIndex = null;
   else if (expandedSolveIndex !== null && expandedSolveIndex > index) expandedSolveIndex--;
   saveSolves(solves);
+  if (solves.length === 0) {
+    resetClearBtnState();
+  }
   if ((solves.length === 0 || wasLatest) && timerState === 'STOPPED') {
     cancelTimer();
   }
@@ -716,11 +700,13 @@ historyBodyEl.addEventListener('click', (e) => {
 
 // Quick actions for latest solve
 btnDnfEl.addEventListener('click', (e) => {
+  e.stopPropagation();
   (e.currentTarget as HTMLButtonElement).blur();
   if (solves.length > 0) toggleSolveDnf(solves.length - 1);
 });
 
 btnDeleteLastEl.addEventListener('click', (e) => {
+  e.stopPropagation();
   (e.currentTarget as HTMLButtonElement).blur();
   if (solves.length > 0) deleteSolveAt(solves.length - 1);
 });
@@ -729,7 +715,7 @@ btnDeleteLastEl.addEventListener('click', (e) => {
 reviewRevealBtnEl.addEventListener('click', (e) => {
   e.stopPropagation();
   (e.currentTarget as HTMLButtonElement).blur();
-  toggleReviewAnswer();
+  revealReviewAnswer();
 });
 
 reviewNextBtnEl.addEventListener('click', (e) => {
@@ -744,8 +730,7 @@ document.addEventListener('keydown', (e) => {
 
   if (isModalOpen()) {
     if (e.code === 'Escape') {
-      algEditorModalEl.classList.add('hidden');
-      colorPanelEl.classList.add('hidden');
+      closeSettingsModal();
     }
     return;
   }
@@ -757,37 +742,26 @@ document.addEventListener('keydown', (e) => {
   ) {
     return;
   }
-  if (targetEl && targetEl.tagName === 'SELECT') {
-    if (e.code === 'Enter' || e.code === 'Escape') {
-      targetEl.blur();
-      return;
-    }
-    const isSelectNavKey =
-      e.code === 'ArrowUp' ||
-      e.code === 'ArrowDown' ||
-      e.code === 'ArrowLeft' ||
-      e.code === 'ArrowRight' ||
-      e.code === 'Home' ||
-      e.code === 'End' ||
-      e.code === 'PageUp' ||
-      e.code === 'PageDown' ||
-      e.code === 'Tab';
-    if (isSelectNavKey && timerState !== 'RUNNING') {
-      return;
-    }
-    targetEl.blur();
-  }
 
   if (e.repeat) return;
 
   if (settings.practiceMode === 'review') {
-    if (e.code === 'Space' || e.code === 'KeyA' || e.key === 'a' || e.key === 'A') {
+    if (e.code === 'KeyA' || e.key === 'a' || e.key === 'A') {
       e.preventDefault();
       if (targetEl && targetEl.tagName === 'BUTTON') targetEl.blur();
-      toggleReviewAnswer();
+      revealReviewAnswer();
       return;
     }
-    if (e.code === 'Enter' || e.code === 'KeyN' || e.key === 'n' || e.key === 'N') {
+    if (
+      e.code === 'Space' ||
+      e.code === 'Enter' ||
+      e.code === 'KeyN' ||
+      e.key === 'n' ||
+      e.key === 'N'
+    ) {
+      if (e.code === 'Enter' && targetEl && targetEl.tagName === 'A') {
+        return;
+      }
       e.preventDefault();
       if (targetEl && targetEl.tagName === 'BUTTON') targetEl.blur();
       advanceReviewPattern();
@@ -852,9 +826,10 @@ document.addEventListener('keyup', (e) => {
   }
 });
 
-// Pointer / Touch support on Drill Stage
+// Pointer / Click support on Drill Stage
 drillStageEl.addEventListener('pointerdown', (e) => {
   if (settings.practiceMode === 'review' || isModalOpen()) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   const targetEl = e.target as HTMLElement;
   if (targetEl.closest('button, a, select, input, #answerBox')) return;
   pointerActive = true;
@@ -864,6 +839,15 @@ drillStageEl.addEventListener('pointerdown', (e) => {
   } else if (timerState === 'IDLE' || timerState === 'STOPPED') {
     enterHolding();
   }
+});
+
+drillStageEl.addEventListener('click', (e) => {
+  if (settings.practiceMode !== 'review' || isModalOpen()) return;
+  const targetEl = e.target as HTMLElement;
+  if (targetEl.closest('button, a, select, input, #answerBox')) return;
+  const sel = window.getSelection?.();
+  if (sel && sel.toString().length > 0) return;
+  advanceReviewPattern();
 });
 
 window.addEventListener('pointerup', () => {
@@ -889,47 +873,43 @@ window.addEventListener('pointercancel', () => {
 window.addEventListener('blur', () => {
   justStopped = false;
   pointerActive = false;
-});
-
-// Header Controls
-function blurControlCleanly(el: HTMLElement): void {
-  el.blur();
-  window.setTimeout(() => el.blur(), 0);
-}
-
-uiThemeSelectEl.addEventListener('change', (e) => {
-  blurControlCleanly(e.target as HTMLSelectElement);
-  if (isValidUiTheme(uiThemeSelectEl.value)) {
-    settings.uiTheme = uiThemeSelectEl.value;
-    applyUiTheme(settings.uiTheme);
-    persistSettings();
+  if (timerState === 'HOLDING') {
+    cancelTimer();
   }
 });
 
-practiceModeSelectEl.addEventListener('change', (e) => {
-  blurControlCleanly(e.target as HTMLSelectElement);
-  const nextMode: PracticeMode =
-    practiceModeSelectEl.value === 'review' ? 'review' : 'timed';
+// Header Controls
+function setPracticeMode(nextMode: PracticeMode): void {
+  if (settings.practiceMode === nextMode) return;
   if (rafId !== null) {
     cancelAnimationFrame(rafId);
     rafId = null;
   }
   settings.practiceMode = nextMode;
   persistSettings();
+  timerState = 'IDLE';
   if (nextMode === 'review') {
-    timerState = 'IDLE';
     currentPattern = pickNextPattern(currentPattern);
     reviewAnswerShown = false;
   } else {
-    timerState = 'IDLE';
+    reviewAnswerShown = false;
   }
+  renderPracticeModeToggle();
   renderStageControls();
+}
+
+practiceModeToggleEl.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-practice-mode]');
+  if (!btn) return;
+  btn.blur();
+  const nextMode: PracticeMode = btn.dataset.practiceMode === 'review' ? 'review' : 'timed';
+  setPracticeMode(nextMode);
 });
 
 uBackToggleEl.addEventListener('click', (e) => {
   (e.currentTarget as HTMLButtonElement).blur();
   settings.showUBackStrips = !settings.showUBackStrips;
-  uBackToggleEl.textContent = settings.showUBackStrips ? 'U奥帯: ON' : 'U奥帯: OFF';
+  renderUBackToggle();
   persistSettings();
   renderCubeDisplay();
 });
@@ -1032,14 +1012,48 @@ clearHistoryBtnEl.addEventListener('click', (e) => {
   renderStatsAndHistory();
 });
 
-// Algorithm Editor Modal
+// Unified Settings Modal (aligned to mock)
+function renderThemeCards(): void {
+  themeCardsGridEl.innerHTML = THEME_OPTIONS.map((t) => {
+    const active = t.id === settings.uiTheme;
+    return `
+      <button type="button" data-theme-id="${t.id}" aria-pressed="${active}" class="p-3 rounded-xl border text-left space-y-2 cursor-pointer transition ${
+        active
+          ? 'border-[var(--primary)] ring-2 ring-[var(--primary)]/35 bg-[var(--secondary)]/60'
+          : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]'
+      }">
+        <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-1.5">
+            <span class="w-4 h-4 rounded-full inline-block border border-black/15" style="background:${t.c1};"></span>
+            <span class="w-4 h-4 rounded-full inline-block border border-black/15" style="background:${t.c2};"></span>
+          </div>
+          ${active ? '<span class="text-xs font-bold text-[var(--primary)] whitespace-nowrap">✓ 選択中</span>' : ''}
+        </div>
+        <div class="text-xs font-semibold">${escapeHtml(t.label)}</div>
+      </button>
+    `;
+  }).join('');
+}
+
+themeCardsGridEl.addEventListener('click', (e) => {
+  const cardBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-theme-id]');
+  if (!cardBtn) return;
+  cardBtn.blur();
+  const nextTheme = cardBtn.dataset.themeId as UiTheme | undefined;
+  if (!nextTheme) return;
+  settings.uiTheme = nextTheme;
+  applyUiTheme(nextTheme);
+  persistSettings();
+  renderThemeCards();
+});
+
 function updateAlgRowStatus(caseId: BaseCaseId, algValue: string, statusEl: HTMLElement): void {
   const check = verifyCustomAlgForCase(caseId, algValue);
   if (check.valid && check.detectedBaseEdge) {
-    statusEl.className = 'text-[11px] font-medium text-[var(--success)]';
-    statusEl.textContent = `✓ 検証OK (基準位置: ${check.detectedBaseEdge})`;
+    statusEl.className = 'text-xs font-medium text-[var(--success)]';
+    statusEl.textContent = `✓ OK (${check.detectedBaseEdge})`;
   } else {
-    statusEl.className = 'text-[11px] font-medium text-[var(--warning)]';
+    statusEl.className = 'text-xs font-medium text-[var(--warning)]';
     statusEl.textContent = `⚠ ${check.reason || 'ケース条件を確認してください'}`;
   }
 }
@@ -1052,18 +1066,15 @@ function renderAlgEditorRows(): void {
   for (const c of BASE_CASES) {
     const row = document.createElement('div');
     row.className =
-      'bg-[var(--background)] border border-[var(--border)] rounded-lg p-2.5 space-y-1.5';
+      'bg-[var(--background)] border border-[var(--border)] rounded-lg p-2 space-y-1';
     row.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 text-xs">
-          <span class="font-bold">${escapeHtml(c.label)}</span>
-          <span class="text-[10px] text-[var(--muted-foreground)]">初期基準: ${escapeHtml(c.defaultBaseEdge)}</span>
-        </div>
-        <span data-status-for="${c.id}" class="text-[11px]"></span>
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <span class="font-bold">${escapeHtml(c.label)}</span>
+        <span data-status-for="${c.id}" class="text-xs"></span>
       </div>
-      <div class="flex items-center gap-2">
-        <input type="text" data-alg-input="${c.id}" value="${escapeHtml(algs[c.id])}" spellcheck="false" class="flex-1 font-mono text-xs bg-[var(--card)] border border-[var(--border)] rounded-md px-2 py-1.5 focus:outline-none focus:border-[var(--primary)]" />
-        <button type="button" data-alg-reset="${c.id}" class="shrink-0 text-[11px] px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">
+      <div class="flex items-center gap-1.5">
+        <input type="text" data-alg-input="${c.id}" value="${escapeHtml(algs[c.id])}" spellcheck="false" class="flex-1 font-mono text-xs bg-[var(--card)] border border-[var(--border)] rounded-md px-2 py-1 focus:outline-none focus:border-[var(--primary)]" />
+        <button type="button" data-alg-reset="${c.id}" class="shrink-0 text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer">
           初期値
         </button>
       </div>
@@ -1078,11 +1089,15 @@ function renderAlgEditorRows(): void {
     updateAlgRowStatus(c.id, inputEl.value, statusEl);
 
     inputEl.addEventListener('input', () => {
+      algEditorErrorEl.classList.add('hidden');
+      algEditorErrorEl.textContent = '';
       updateAlgRowStatus(c.id, inputEl.value, statusEl);
     });
 
     resetBtn.addEventListener('click', () => {
       resetBtn.blur();
+      algEditorErrorEl.classList.add('hidden');
+      algEditorErrorEl.textContent = '';
       inputEl.value = c.defaultAlg;
       updateAlgRowStatus(c.id, inputEl.value, statusEl);
     });
@@ -1091,28 +1106,80 @@ function renderAlgEditorRows(): void {
   }
 }
 
-algEditorToggleEl.addEventListener('click', (e) => {
-  (e.currentTarget as HTMLButtonElement).blur();
+function switchSettingsTab(tab: SettingsTab): void {
+  activeSettingsTab = tab;
+  settingsTabsEl.querySelectorAll<HTMLButtonElement>('button[data-settings-tab]').forEach((btn) => {
+    const active = btn.dataset.settingsTab === tab;
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    btn.classList.toggle('bg-[var(--primary)]', active);
+    btn.classList.toggle('text-[var(--primary-foreground)]', active);
+    btn.classList.toggle('text-[var(--muted-foreground)]', !active);
+  });
+
+  settingsPaneThemeEl.classList.toggle('hidden', tab !== 'theme');
+  settingsPaneAlgsEl.classList.toggle('hidden', tab !== 'algs');
+  settingsPaneColorsEl.classList.toggle('hidden', tab !== 'colors');
+
+  settingsFooterEl.classList.toggle('hidden', tab === 'theme');
+  settingsFooterAlgsEl.classList.toggle('hidden', tab !== 'algs');
+  settingsFooterColorsEl.classList.toggle('hidden', tab !== 'colors');
+
+  if (tab === 'colors') {
+    renderColorInputs();
+    renderCubeDisplay();
+  }
+}
+
+function openSettingsModal(tab: SettingsTab = activeSettingsTab): void {
   if (timerState === 'RUNNING' || timerState === 'HOLDING') return;
+  renderThemeCards();
   renderAlgEditorRows();
-  algEditorModalEl.classList.remove('hidden');
+  renderColorInputs();
+  settingsModalEl.classList.remove('hidden');
+  switchSettingsTab(tab);
+  const activeTabBtn = settingsTabsEl.querySelector<HTMLButtonElement>(
+    `button[data-settings-tab="${tab}"]`
+  );
+  activeTabBtn?.focus();
+}
+
+function closeSettingsModal(): void {
+  const activeEl = document.activeElement as HTMLElement | null;
+  if (activeEl && settingsModalEl.contains(activeEl)) {
+    activeEl.blur();
+  }
+  settingsModalEl.classList.add('hidden');
+}
+
+settingsModalToggleEl.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement).blur();
+  openSettingsModal();
 });
 
-closeAlgEditorBtnEl.addEventListener('click', () => {
-  algEditorModalEl.classList.add('hidden');
+closeSettingsBtnEl.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement).blur();
+  closeSettingsModal();
 });
 
-cancelAlgsBtnEl.addEventListener('click', () => {
-  algEditorModalEl.classList.add('hidden');
-});
-
-algEditorModalEl.addEventListener('click', (e) => {
-  if (e.target === algEditorModalEl) {
-    algEditorModalEl.classList.add('hidden');
+settingsModalEl.addEventListener('click', (e) => {
+  if (e.target === settingsModalEl) {
+    closeSettingsModal();
   }
 });
 
-resetAllAlgsBtnEl.addEventListener('click', () => {
+settingsTabsEl.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-settings-tab]');
+  if (!btn) return;
+  btn.blur();
+  const tab = btn.dataset.settingsTab as SettingsTab | undefined;
+  if (!tab) return;
+  switchSettingsTab(tab);
+});
+
+resetAllAlgsBtnEl.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement).blur();
+  algEditorErrorEl.classList.add('hidden');
+  algEditorErrorEl.textContent = '';
   for (const c of BASE_CASES) {
     const inputEl = algEditorListEl.querySelector<HTMLInputElement>(
       `input[data-alg-input="${c.id}"]`
@@ -1127,7 +1194,8 @@ resetAllAlgsBtnEl.addEventListener('click', () => {
   }
 });
 
-saveAlgsBtnEl.addEventListener('click', () => {
+saveAlgsBtnEl.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement).blur();
   const nextAlgs: CustomAlgsMap = { ...algs };
   for (const c of BASE_CASES) {
     const inputEl = algEditorListEl.querySelector<HTMLInputElement>(
@@ -1143,7 +1211,17 @@ saveAlgsBtnEl.addEventListener('click', () => {
         inputEl.focus();
         return;
       }
-      nextAlgs[c.id] = tokens.join(' ');
+      const normalized = tokens.join(' ');
+      const check = verifyCustomAlgForCase(c.id, normalized);
+      if (!check.valid) {
+        algEditorErrorEl.textContent = `${c.label}: ${
+          check.reason || 'ケース条件と一致しません'
+        }`;
+        algEditorErrorEl.classList.remove('hidden');
+        inputEl.focus();
+        return;
+      }
+      nextAlgs[c.id] = normalized;
     } catch (err) {
       algEditorErrorEl.textContent = `${c.label}: ${
         err instanceof Error ? err.message : '手順の記法が不正です'
@@ -1154,13 +1232,15 @@ saveAlgsBtnEl.addEventListener('click', () => {
     }
   }
 
+  algEditorErrorEl.classList.add('hidden');
+  algEditorErrorEl.textContent = '';
   algs = nextAlgs;
   saveAlgs(algs);
-  algEditorModalEl.classList.add('hidden');
+  closeSettingsModal();
   renderAnswerBox();
 });
 
-// Color Palette Customizer Modal
+// Color Palette Customizer (inside Settings Modal)
 function syncPickerToActive(): void {
   const hex = palette[activeColorKey];
   const meta = COLOR_META.find((m) => m.key === activeColorKey);
@@ -1221,7 +1301,7 @@ function renderPresetSwatches(): void {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className =
-      'w-5 h-5 rounded border border-[var(--border)] cursor-pointer hover:scale-110 transition-transform';
+      'w-[18px] h-[18px] rounded border border-[var(--border)] cursor-pointer hover:scale-110 transition-transform';
     btn.style.backgroundColor = hex;
     btn.title = hex;
     btn.addEventListener('click', (e) => {
@@ -1239,12 +1319,12 @@ function renderColorInputs(): void {
     const card = document.createElement('div');
     card.dataset.cardKey = m.key;
     card.className =
-      'bg-[var(--background)] border border-[var(--border)] rounded-lg p-2 flex flex-col gap-1.5 cursor-pointer transition';
+      'bg-[var(--background)] border border-[var(--border)] rounded-lg p-1.5 flex flex-col gap-1 cursor-pointer transition';
     card.innerHTML = `
-      <span class="text-[11px] font-medium text-[var(--muted-foreground)]">${escapeHtml(m.label)}</span>
+      <span class="text-[11px] font-medium text-[var(--muted-foreground)] leading-tight">${escapeHtml(m.label)}</span>
       <div class="flex items-center gap-1.5">
-        <span data-swatch-key="${m.key}" class="w-5 h-5 rounded border border-[var(--border)] shrink-0" style="background-color: ${val};"></span>
-        <input type="text" data-key="${m.key}" value="${val}" maxlength="7" spellcheck="false" class="w-full min-w-0 font-mono text-xs bg-[var(--card)] border border-[var(--border)] rounded px-1.5 py-1 focus:outline-none focus:border-[var(--primary)]" />
+        <span data-swatch-key="${m.key}" class="w-4 h-4 rounded border border-[var(--border)] shrink-0" style="background-color: ${val};"></span>
+        <input type="text" data-key="${m.key}" value="${val}" maxlength="7" spellcheck="false" class="w-full min-w-0 font-mono text-xs bg-[var(--card)] border border-[var(--border)] rounded px-1.5 py-0.5 focus:outline-none focus:border-[var(--primary)]" />
       </div>
     `;
     const hexInput = card.querySelector<HTMLInputElement>('input[type="text"]')!;
@@ -1273,26 +1353,6 @@ function renderColorInputs(): void {
   }
   syncPickerToActive();
 }
-
-colorSettingsToggleEl.addEventListener('click', (e) => {
-  (e.currentTarget as HTMLButtonElement).blur();
-  if (timerState === 'RUNNING' || timerState === 'HOLDING') return;
-  colorPanelEl.classList.toggle('hidden');
-  if (!colorPanelEl.classList.contains('hidden')) {
-    renderColorInputs();
-    renderCubeDisplay();
-  }
-});
-
-closeColorsBtnEl.addEventListener('click', () => {
-  colorPanelEl.classList.add('hidden');
-});
-
-colorPanelEl.addEventListener('click', (e) => {
-  if (e.target === colorPanelEl) {
-    colorPanelEl.classList.add('hidden');
-  }
-});
 
 resetColorsBtnEl.addEventListener('click', (e) => {
   (e.currentTarget as HTMLButtonElement).blur();
@@ -1325,9 +1385,8 @@ if (typeof ResizeObserver !== 'undefined') {
 
 // Init
 applyUiTheme(settings.uiTheme);
-uiThemeSelectEl.value = settings.uiTheme;
-practiceModeSelectEl.value = settings.practiceMode;
-uBackToggleEl.textContent = settings.showUBackStrips ? 'U奥帯: ON' : 'U奥帯: OFF';
+renderPracticeModeToggle();
+renderUBackToggle();
 
 if (settings.practiceMode === 'review') {
   currentPattern = pickNextPattern(null);

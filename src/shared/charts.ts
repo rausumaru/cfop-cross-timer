@@ -25,10 +25,24 @@ export interface TrendChartOptions {
 export interface BreakdownBarItem {
   key: string;
   label: string;
+  shortLabel?: string;
   swatchHex?: string;
   meanMs: number | null;
   count: number;
   dnfCount: number;
+}
+
+export interface CaseEdgeMatrixCellInput {
+  edgePos: string;
+  meanMs: number | null;
+  count: number;
+  dnfCount: number;
+}
+
+export interface CaseEdgeMatrixRowInput {
+  label: string;
+  shortLabel: string;
+  cells: ReadonlyArray<CaseEdgeMatrixCellInput>;
 }
 
 function escapeXml(str: string): string {
@@ -41,14 +55,14 @@ function escapeXml(str: string): string {
 
 export function getChartSize(svg: SVGSVGElement): { W: number; H: number } {
   const cw = svg.clientWidth ? Math.round(svg.clientWidth) : 640;
-  const ch = svg.clientHeight ? Math.round(svg.clientHeight) : 190;
-  return { W: Math.max(360, cw), H: Math.max(140, ch) };
+  const ch = svg.clientHeight ? Math.round(svg.clientHeight) : 168;
+  return { W: Math.max(340, cw), H: Math.max(140, ch) };
 }
 
 export function setChartMessage(svg: SVGSVGElement, msg: string): void {
   const { W, H } = getChartSize(svg);
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.innerHTML = `<text x="${(W / 2).toFixed(1)}" y="${(H / 2 + 4).toFixed(1)}" text-anchor="middle" fill="var(--muted-foreground)" font-size="11">${escapeXml(msg)}</text>`;
+  svg.innerHTML = `<text x="${(W / 2).toFixed(1)}" y="${(H / 2 + 4).toFixed(1)}" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">${escapeXml(msg)}</text>`;
 }
 
 export function drawTrendSeriesSvg(
@@ -67,13 +81,15 @@ export function drawTrendSeriesSvg(
   }
 
   const { W, H } = getChartSize(svg);
-  const padL = 42;
-  const padR = 14;
-  const padT = 16;
-  const padB = 18;
+  const padL = 44;
+  const padR = 16;
+  const padT = 14;
+  const padB = 26;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
+  const tickFontSize = W < 460 ? 10.5 : 12;
+  const monoFont = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 
   let yMin: number;
   let yMax: number;
@@ -100,7 +116,7 @@ export function drawTrendSeriesSvg(
     }
 
     const stepCandidates = [100, 200, 500, 1000, 2000, 5000, 10000, 15000, 20000, 30000, 60000];
-    const desiredTicks = H >= 170 ? 4 : 3;
+    const desiredTicks = H >= 165 ? 4 : 3;
     const rawSpan = Math.max(200, scaleMax - minV);
     const targetStep = rawSpan / desiredTicks;
     step =
@@ -127,7 +143,7 @@ export function drawTrendSeriesSvg(
           ? `${(v / 1000).toFixed(1)}s`
           : `${Math.round(v / 1000)}s`;
     html += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1" />`;
-    html += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">${label}</text>`;
+    html += `<text x="${padL - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--muted-foreground)" font-size="${tickFontSize}" font-family="${monoFont}">${label}</text>`;
   }
 
   if (Array.isArray(options.targetLines)) {
@@ -139,18 +155,35 @@ export function drawTrendSeriesSvg(
     }
   }
 
-  html += `<text x="${padL}" y="${H - 3}" text-anchor="start" fill="var(--muted-foreground)" font-size="10">#${minIdx + 1}</text>`;
-  if (idxSpan >= 20) {
-    const midTickCount = plotW >= 600 ? 3 : 2;
-    for (let t = 1; t <= midTickCount; t++) {
-      const tickIdx = Math.round(minIdx + (idxSpan * t) / (midTickCount + 1));
-      const tx = xOf(tickIdx);
-      if (tx - padL > 38 && W - padR - tx > 38) {
-        html += `<text x="${tx.toFixed(1)}" y="${H - 3}" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">#${tickIdx + 1}</text>`;
+  const axisY = padT + plotH;
+  const minGapPx = tickFontSize > 11 ? 46 : 40;
+  html += `<line x1="${padL}" y1="${axisY.toFixed(1)}" x2="${W - padR}" y2="${axisY.toFixed(1)}" stroke="var(--border)" stroke-width="1" />`;
+  html += `<line x1="${padL}" y1="${axisY.toFixed(1)}" x2="${padL}" y2="${(axisY + 4).toFixed(1)}" stroke="var(--border)" stroke-width="1" />`;
+  html += `<text x="${padL}" y="${(axisY + 17).toFixed(1)}" text-anchor="start" fill="var(--muted-foreground)" font-size="${tickFontSize}" font-family="${monoFont}">#${minIdx + 1}</text>`;
+  if (idxSpan >= 2) {
+    const maxInteriorTicks = plotW >= 540 ? 5 : plotW >= 380 ? 4 : 3;
+    const xStepCandidates = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
+    const targetXStep = idxSpan / (maxInteriorTicks + 1);
+    const xStep =
+      xStepCandidates.find((c) => c >= targetXStep) ??
+      Math.ceil(targetXStep / 500) * 500;
+    const minNum = minIdx + 1;
+    const maxNum = maxIdx + 1;
+    const firstTickNum = Math.ceil((minNum + 1) / xStep) * xStep;
+    let lastPlacedX = padL;
+    for (let num = firstTickNum; num < maxNum; num += xStep) {
+      const tx = xOf(num - 1);
+      if (tx - lastPlacedX >= minGapPx && W - padR - tx >= minGapPx) {
+        lastPlacedX = tx;
+        html += `<line x1="${tx.toFixed(1)}" y1="${axisY.toFixed(1)}" x2="${tx.toFixed(1)}" y2="${(axisY + 4).toFixed(1)}" stroke="var(--border)" stroke-width="1" />`;
+        html += `<text x="${tx.toFixed(1)}" y="${(axisY + 17).toFixed(1)}" text-anchor="middle" fill="var(--muted-foreground)" font-size="${tickFontSize}" font-family="${monoFont}">#${num}</text>`;
       }
     }
   }
-  html += `<text x="${W - padR}" y="${H - 3}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">#${maxIdx + 1}</text>`;
+  if (maxIdx > minIdx) {
+    html += `<line x1="${W - padR}" y1="${axisY.toFixed(1)}" x2="${W - padR}" y2="${(axisY + 4).toFixed(1)}" stroke="var(--border)" stroke-width="1" />`;
+    html += `<text x="${W - padR}" y="${(axisY + 17).toFixed(1)}" text-anchor="end" fill="var(--muted-foreground)" font-size="${tickFontSize}" font-family="${monoFont}">#${maxIdx + 1}</text>`;
+  }
 
   let seriesHtml = '';
   let peakLabelsHtml = '';
@@ -246,7 +279,7 @@ export function drawTrendSeriesSvg(
           : `${(runPeak.val / 1000).toFixed(2)}s`;
       if (placedPeakXs.every((ox) => Math.abs(ox - clampedX) > 42)) {
         placedPeakXs.push(clampedX);
-        peakLabelsHtml += `<g><title>#${runPeak.idx + 1}: ${tipStr}</title><text x="${clampedX.toFixed(1)}" y="${(padT - 4).toFixed(1)}" text-anchor="middle" fill="${color}" stroke="var(--card)" stroke-width="3" paint-order="stroke" font-size="9" font-weight="600">▲${valStr}</text></g>`;
+        peakLabelsHtml += `<g><title>#${runPeak.idx + 1}: ${tipStr}</title><text x="${clampedX.toFixed(1)}" y="${(padT - 3).toFixed(1)}" text-anchor="middle" fill="${color}" stroke="var(--card)" stroke-width="3" paint-order="stroke" font-size="9.5" font-weight="600">▲${valStr}</text></g>`;
       }
       runPeak = null;
     };
@@ -275,6 +308,8 @@ export function drawStackedHistogramSvg(
     return;
   }
 
+  const { W, H } = getChartSize(svg);
+  const isNarrow = W < 460;
   const sortedVals = points.map((p) => p.val).sort((a, b) => a - b);
   const minV = sortedVals[0];
   const maxV = sortedVals[sortedVals.length - 1];
@@ -292,7 +327,13 @@ export function drawStackedHistogramSvg(
   }
 
   const hasPotentialOutlier = maxV > inlierMax;
-  const maxNormalBins = hasPotentialOutlier ? 10 : 11;
+  const maxNormalBins = isNarrow
+    ? hasPotentialOutlier
+      ? 6
+      : 7
+    : hasPotentialOutlier
+      ? 10
+      : 11;
   const binSteps = [100, 200, 250, 500, 1000, 2000, 5000, 10000, 15000, 30000, 60000];
   const binStep =
     binSteps.find((s) => {
@@ -329,28 +370,32 @@ export function drawStackedHistogramSvg(
 
   const totals = okCounts.map((c, idx) => c + dnfCounts[idx]);
   const maxCount = Math.max(1, ...totals);
-  const { W, H } = getChartSize(svg);
-  const padL = 32;
-  const padR = 12;
+  const padL = 36;
+  const padR = 14;
   const padT = 18;
-  const padB = 20;
+  const padB = 24;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
+  const monoFont = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+  const axisFont = isNarrow ? 10.5 : 11.5;
 
   let html = '';
   html += `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--border)" stroke-width="1" />`;
   html += `<line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1" />`;
-  html += `<text x="${padL - 5}" y="${padT + 3}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">${maxCount}</text>`;
-  html += `<text x="${padL - 5}" y="${padT + plotH + 3}" text-anchor="end" fill="var(--muted-foreground)" font-size="10">0</text>`;
+  html += `<text x="${padL - 6}" y="${padT + 4}" text-anchor="end" fill="var(--muted-foreground)" font-size="${axisFont}" font-family="${monoFont}">${maxCount}</text>`;
+  html += `<text x="${padL - 6}" y="${padT + plotH + 4}" text-anchor="end" fill="var(--muted-foreground)" font-size="${axisFont}" font-family="${monoFont}">0</text>`;
 
   const slotW = plotW / numBins;
-  const barW = Math.min(48, slotW * 0.64);
-  const labelFontSize = slotW < 34 ? 9 : 10;
+  const barW = Math.min(56, slotW * 0.64);
+  const labelFontSize = slotW < 36 ? 9.5 : isNarrow ? 10.5 : 11.5;
   const fmtSec = (ms: number): string =>
     binStep < 1000
       ? Number((ms / 1000).toFixed(2)).toString()
       : String(Math.round(ms / 1000));
+
+  let lastLabelCx = -Infinity;
+  const minLabelGap = isNarrow ? 38 : 34;
 
   for (let b = 0; b < numBins; b++) {
     const cx = padL + (b + 0.5) * slotW;
@@ -376,15 +421,22 @@ export function drawStackedHistogramSvg(
       const tip = `${rangeDesc}: 成功 ${cOk} / DNF ${cDnf} (成功率 ${pct}%)`;
       html += `<g><title>${escapeXml(tip)}</title>`;
       if (cOk > 0) {
-        html += `<rect x="${bx.toFixed(1)}" y="${yOk.toFixed(1)}" width="${barW.toFixed(1)}" height="${hOk.toFixed(1)}" rx="1.5" fill="var(--chart-1)" opacity="0.82" />`;
+        html += `<rect x="${bx.toFixed(1)}" y="${yOk.toFixed(1)}" width="${barW.toFixed(1)}" height="${hOk.toFixed(1)}" rx="4" fill="var(--chart-1)" />`;
       }
       if (cDnf > 0) {
-        html += `<rect x="${bx.toFixed(1)}" y="${yDnf.toFixed(1)}" width="${barW.toFixed(1)}" height="${hDnf.toFixed(1)}" rx="1.5" fill="var(--error)" opacity="0.88" />`;
+        html += `<rect x="${bx.toFixed(1)}" y="${yDnf.toFixed(1)}" width="${barW.toFixed(1)}" height="${hDnf.toFixed(1)}" rx="4" fill="var(--error)" />`;
       }
-      html += `<text x="${cx.toFixed(1)}" y="${(yDnf - 4).toFixed(1)}" text-anchor="middle" fill="var(--muted-foreground)" font-size="10">${cTot}</text></g>`;
+      html += `<text x="${cx.toFixed(1)}" y="${(yDnf - 4).toFixed(1)}" text-anchor="middle" fill="var(--muted-foreground)" font-size="10.5" font-family="${monoFont}">${cTot}</text></g>`;
     }
 
-    html += `<text x="${cx.toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="var(--muted-foreground)" font-size="${labelFontSize}">${rangeLabel}</text>`;
+    const lastCx = padL + (numBins - 0.5) * slotW;
+    const isEdge = b === 0 || b === numBins - 1;
+    const fitsFromPrev = cx - lastLabelCx >= minLabelGap;
+    const clearsLast = b === numBins - 1 || lastCx - cx >= minLabelGap;
+    if (isEdge || (fitsFromPrev && clearsLast)) {
+      lastLabelCx = cx;
+      html += `<text x="${cx.toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="var(--muted-foreground)" font-size="${labelFontSize}">${rangeLabel}</text>`;
+    }
   }
 
   svg.innerHTML = html;
@@ -397,7 +449,7 @@ export function drawHorizontalBarBreakdownSvg(
 ): void {
   const totalCount = items.reduce((acc, item) => acc + item.count, 0);
   if (items.length === 0 || totalCount === 0) {
-    setChartMessage(svg, options.emptyText || '記録が増えると内訳分析が表示されます');
+    setChartMessage(svg, options.emptyText || '記録が増えると内訳が表示されます');
     return;
   }
 
@@ -410,52 +462,174 @@ export function drawHorizontalBarBreakdownSvg(
   const maxMean = finiteMeans.length > 0 ? Math.max(...finiteMeans, 100) : 1000;
 
   const hasSwatch = items.some((i) => Boolean(i.swatchHex));
-  const labelW = hasSwatch ? 72 : 84;
-  const rightMetaW = 124;
-  const padL = 10;
-  const padR = 10;
-  const padT = 8;
-  const padB = 8;
-  const barAreaX = padL + labelW;
-  const barAreaW = Math.max(80, W - barAreaX - rightMetaW - padR);
-  const rowH = (H - padT - padB) / items.length;
-  const barH = Math.max(10, Math.min(20, rowH * 0.56));
-  const fontSize = rowH < 24 ? 10 : 11;
+  const useShortLabel = W < 460;
+  const labelX = hasSwatch
+    ? useShortLabel
+      ? 52
+      : 112
+    : useShortLabel
+      ? 64
+      : 160;
+  const barX = labelX + 8;
+
+  const prepared = items.map((item) => {
+    const hasMean = typeof item.meanMs === 'number' && Number.isFinite(item.meanMs);
+    const meanText = hasMean
+      ? `${formatTime(item.meanMs)}s`
+      : item.dnfCount > 0
+        ? 'DNF'
+        : '-';
+    const countPart =
+      item.dnfCount > 0 ? `${item.count} / DNF ${item.dnfCount}` : `${item.count}`;
+    const valueLabel = `${meanText} (${countPart})`;
+    return { item, hasMean, meanText, valueLabel };
+  });
+
+  const maxValChars = prepared.reduce((m, p) => Math.max(m, p.valueLabel.length), 0);
+  const charPx = useShortLabel ? 6.8 : 7.6;
+  const rightMetaW = Math.max(
+    useShortLabel ? 84 : 114,
+    Math.ceil(maxValChars * charPx) + 14
+  );
+  const maxBarW = Math.max(40, W - barX - rightMetaW - 8);
+  const topOffset = items.length <= 4 ? 10 : 6;
+  const botPad = 6;
+  const rowH = (H - topOffset - botPad) / items.length;
+  const barH =
+    items.length <= 4
+      ? Math.max(12, Math.min(20, rowH * 0.56))
+      : Math.max(10, Math.min(15, rowH * 0.6));
+  const labelFontSize = useShortLabel ? 11 : 12;
+  const valueFontSize = useShortLabel ? 10.5 : 12;
+  const monoFont = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 
   let html = '';
-  items.forEach((item, idx) => {
-    const cy = padT + (idx + 0.5) * rowH;
+  prepared.forEach(({ item, hasMean, meanText, valueLabel }, idx) => {
+    const cy = topOffset + (idx + 0.5) * rowH;
     const by = cy - barH / 2;
-    const hasMean = typeof item.meanMs === 'number' && Number.isFinite(item.meanMs);
-    const ratio = hasMean ? Math.max(0.03, (item.meanMs as number) / maxMean) : 0;
-    const bw = ratio * barAreaW;
+    const bw = hasMean ? Math.max(4, ((item.meanMs as number) / maxMean) * maxBarW) : 0;
     const isSlowest = hasMean && finiteMeans.length > 1 && item.meanMs === maxMean;
-    const fill = isSlowest ? 'var(--warning)' : 'var(--chart-1)';
-    const meanText = hasMean ? `${formatTime(item.meanMs)}s` : '-';
-    const countText = `${item.count}回 / DNF ${item.dnfCount}`;
-    const tip = `${item.label}: 平均 ${meanText} (${countText})`;
+    const col = isSlowest ? 'var(--warning)' : 'var(--chart-1)';
+    const displayLabel = useShortLabel && item.shortLabel ? item.shortLabel : item.label;
+    const tip = `${item.label}: 平均 ${meanText} (${item.count}回 / DNF ${item.dnfCount})`;
 
     html += `<g><title>${escapeXml(tip)}</title>`;
 
     if (item.swatchHex) {
-      html += `<circle cx="${padL + 8}" cy="${cy.toFixed(1)}" r="5" fill="${escapeXml(item.swatchHex)}" stroke="var(--border)" stroke-width="1" />`;
-      html += `<text x="${padL + 19}" y="${(cy + 3.5).toFixed(1)}" fill="var(--foreground)" font-size="${fontSize}" font-weight="600">${escapeXml(item.label)}</text>`;
-    } else {
-      html += `<text x="${padL}" y="${(cy + 3.5).toFixed(1)}" fill="var(--foreground)" font-size="${fontSize}" font-weight="600">${escapeXml(item.label)}</text>`;
+      const swatchX = labelX - (useShortLabel ? 34 : 38);
+      html += `<rect x="${swatchX}" y="${(cy - 6).toFixed(1)}" width="12" height="12" rx="3" fill="${escapeXml(item.swatchHex)}" stroke="var(--border)" stroke-width="1" />`;
     }
 
-    html += `<rect x="${barAreaX}" y="${by.toFixed(1)}" width="${barAreaW.toFixed(1)}" height="${barH.toFixed(1)}" rx="4" fill="var(--background)" stroke="var(--border)" stroke-width="1" />`;
+    html += `<text x="${labelX}" y="${(cy + 4).toFixed(1)}" text-anchor="end" fill="var(--foreground)" font-size="${labelFontSize}" font-weight="500">${escapeXml(displayLabel)}</text>`;
 
     if (bw > 0) {
-      html += `<rect x="${barAreaX}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${barH.toFixed(1)}" rx="4" fill="${fill}" opacity="0.88" />`;
+      html += `<rect x="${barX}" y="${by.toFixed(1)}" width="${bw.toFixed(1)}" height="${barH.toFixed(1)}" rx="4" fill="${col}" />`;
     }
 
-    const metaX = barAreaX + barAreaW + 8;
-    html += `<text x="${metaX.toFixed(1)}" y="${(cy + 3.5).toFixed(1)}" fill="var(--foreground)" font-size="${fontSize}" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">`;
-    html += `<tspan font-weight="700">${escapeXml(meanText)}</tspan>`;
-    html += `<tspan fill="var(--muted-foreground)" font-size="10"> (${escapeXml(countText)})</tspan>`;
-    html += `</text>`;
-    html += `</g>`;
+    const valX = barX + (bw > 0 ? bw + 8 : 4);
+    html += `<text x="${valX.toFixed(1)}" y="${(cy + 4).toFixed(1)}" fill="var(--muted-foreground)" font-size="${valueFontSize}" font-family="${monoFont}">${escapeXml(valueLabel)}</text>`;
+    html += '</g>';
+  });
+
+  svg.innerHTML = html;
+}
+
+export function drawCaseEdgeMatrixSvg(
+  svg: SVGSVGElement,
+  rows: ReadonlyArray<CaseEdgeMatrixRowInput>,
+  options: { emptyText?: string } = {}
+): void {
+  const totalCount = rows.reduce(
+    (sum, r) => sum + r.cells.reduce((s, c) => s + c.count, 0),
+    0
+  );
+  if (rows.length === 0 || totalCount === 0) {
+    setChartMessage(svg, options.emptyText || '記録が増えると内訳が表示されます');
+    return;
+  }
+
+  const { W, H } = getChartSize(svg);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  const useShort = W < 460;
+  const edges = rows[0]?.cells.map((c) => c.edgePos) ?? ['UF', 'UR', 'UB', 'UL'];
+  const baseColX = useShort ? 62 : 164;
+  const padR = 8;
+  const rawColW = (W - baseColX - padR) / Math.max(1, edges.length);
+  const colW = useShort ? rawColW : Math.min(132, rawColW);
+  const totalGridW = baseColX + colW * edges.length;
+  const shiftX = useShort ? 0 : Math.max(0, Math.round((W - padR - totalGridW) / 2));
+  const colX = baseColX + shiftX;
+  const rowY = 24;
+  const rowH = Math.max(18, (H - rowY - 4) / rows.length);
+  const monoFont = 'ui-monospace, SFMono-Regular, Menlo, monospace';
+  const headerFont = useShort ? 11 : 12;
+  const rowLabelFont = useShort ? 10.5 : 12;
+  const cellFont = useShort ? (colW < 70 ? 9.5 : 10) : 11.5;
+
+  const validAvgs = rows
+    .flatMap((r) => r.cells.map((c) => c.meanMs))
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const minA = validAvgs.length > 0 ? Math.min(...validAvgs) : 1000;
+  const maxA = validAvgs.length > 0 ? Math.max(...validAvgs) : 2000;
+
+  let html = '';
+
+  edges.forEach((ep, ci) => {
+    const cx = colX + ci * colW + colW / 2;
+    html += `<text x="${cx.toFixed(1)}" y="15" text-anchor="middle" fill="var(--muted-foreground)" font-size="${headerFont}" font-weight="600" font-family="${monoFont}">${escapeXml(ep)}</text>`;
+  });
+
+  rows.forEach((row, ri) => {
+    const ry = rowY + ri * rowH;
+    const h = Math.max(14, rowH - 3);
+    const labelText = useShort ? row.shortLabel : row.label;
+    html += `<text x="${colX - 8}" y="${(ry + h / 2 + 4).toFixed(1)}" text-anchor="end" fill="var(--foreground)" font-size="${rowLabelFont}">${escapeXml(labelText)}</text>`;
+
+    row.cells.forEach((cell, ci) => {
+      const x = colX + ci * colW + 2;
+      const y = ry + 1;
+      const w = Math.max(20, colW - 4);
+      let fill = 'var(--background)';
+      let fillOp = '0.7';
+      let textCol = 'var(--muted-foreground)';
+      let cellLabel = '-';
+
+      if (cell.count > 0) {
+        if (cell.meanMs !== null && Number.isFinite(cell.meanMs)) {
+          const t = maxA > minA ? (cell.meanMs - minA) / (maxA - minA) : 0.5;
+          if (t >= 0.65) {
+            fill = 'var(--warning)';
+            fillOp = (0.18 + t * 0.25).toFixed(2);
+          } else {
+            fill = 'var(--chart-1)';
+            fillOp = (0.12 + (1 - t) * 0.22).toFixed(2);
+          }
+          textCol = 'var(--foreground)';
+          const timePart = useShort ? formatTime(cell.meanMs) : `${formatTime(cell.meanMs)}s`;
+          cellLabel = `${timePart} (${cell.count})`;
+        } else {
+          fill = 'var(--error)';
+          fillOp = '0.16';
+          textCol = 'var(--error)';
+          cellLabel = `DNF (${cell.count})`;
+        }
+      }
+
+      const meanDesc =
+        cell.meanMs !== null && Number.isFinite(cell.meanMs)
+          ? `平均 ${formatTime(cell.meanMs)}s`
+          : cell.count > 0
+            ? '有効タイムなし'
+            : '記録なし';
+      const dnfPart = cell.dnfCount > 0 ? ` / DNF ${cell.dnfCount}` : '';
+      const tip = `${row.label} (${cell.edgePos}): ${meanDesc} (${cell.count}回${dnfPart})`;
+
+      html += `<g><title>${escapeXml(tip)}</title>`;
+      html += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${fill}" fill-opacity="${fillOp}" stroke="var(--border)" stroke-width="0.8" />`;
+      html += `<text x="${(x + w / 2).toFixed(1)}" y="${(y + h / 2 + 4).toFixed(1)}" text-anchor="middle" fill="${textCol}" font-size="${cellFont}" font-family="${monoFont}">${escapeXml(cellLabel)}</text>`;
+      html += '</g>';
+    });
   });
 
   svg.innerHTML = html;
