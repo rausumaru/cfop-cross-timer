@@ -9,6 +9,7 @@ import {
   createMaskedStickers,
   getRightColorForFront,
   isF2lSolved,
+  isF2lSolvedForOrientation,
   splitLeadingAuf,
   synthesizeSolutionAlg,
   verifyCustomAlgForCase,
@@ -200,6 +201,47 @@ describe('F2L BRD 96-pattern domain', () => {
     expect(verifyCustomAlgForCase('D_good', 'Q2').valid).toBe(false);
     expect(verifyCustomAlgForCase('D_good', "R U R'").valid).toBe(false);
     expect(verifyCustomAlgForCase('D_good', DEFAULT_ALGS.D_bad).valid).toBe(false);
+    expect(verifyCustomAlgForCase('D_good', 'M2').valid).toBe(false);
+  });
+
+  it('accepts custom algorithms with whole-cube rotations (y, y\', x) when F2L is solved in the rotated orientation', () => {
+    const rotAlgs: Array<{ caseId: 'D_good' | 'D_bad' | 'R_good'; alg: string }> = [
+      { caseId: 'D_good', alg: "y F' U F U F' U F U' F' U' F" },
+      { caseId: 'D_bad', alg: "y F' U F U l F' l'" },
+      { caseId: 'D_bad', alg: "y' B' U B U r B' r'" },
+      { caseId: 'R_good', alg: "y2 L' U' L U L' U' L" },
+      { caseId: 'R_good', alg: "y F' U' F U F' U' F" },
+      { caseId: 'R_good', alg: "y' B' U' B U B' U' B" },
+      { caseId: 'R_good', alg: "y F' U' F U F' U' F x" },
+    ];
+
+    for (const { caseId, alg } of rotAlgs) {
+      const check = verifyCustomAlgForCase(caseId, alg);
+      expect(check.valid, `${caseId} / "${alg}": ${check.reason ?? ''}`).toBe(true);
+      expect(check.detectedBaseEdge).not.toBeNull();
+
+      const pattern = ALL_96_PATTERNS.find(
+        (p) => p.caseId === caseId && p.edgePos === 'UF' && p.frontColor === 'G'
+      )!;
+      const synth = synthesizeSolutionAlg(pattern, {
+        ...DEFAULT_ALGS,
+        [caseId]: alg,
+      });
+      const after = applyAlgorithm(synth.fullAlg, buildPatternCubeState(pattern));
+      expect(
+        isF2lSolvedForOrientation(after, {
+          U: after[0][4],
+          R: after[1][4],
+          F: after[2][4],
+          D: after[3][4],
+          L: after[4][4],
+          B: after[5][4],
+        })
+      ).toBe(true);
+    }
+
+    // Wrong slot/case even with rotation must still be rejected
+    expect(verifyCustomAlgForCase('D_good', "y' R' U R").valid).toBe(false);
   });
 
   it('reads initial uiTheme read-only, enables Ao5 by default, and migrates legacy breakdownAxis values', () => {

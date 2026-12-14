@@ -7,6 +7,7 @@ import {
   parseAlgorithm,
   type CrossColor,
   type CubeState,
+  type FaceColors,
   type FaceIndex,
   type FrontColor,
   type StickerColor,
@@ -174,7 +175,10 @@ export function isF2lSolved(
   frontColor: FrontColor,
   crossColor: CrossColor = 'Y'
 ): boolean {
-  const fc = getOrientationByFrontColor(frontColor, crossColor);
+  return isF2lSolvedForOrientation(cube, getOrientationByFrontColor(frontColor, crossColor));
+}
+
+export function isF2lSolvedForOrientation(cube: CubeState, fc: FaceColors): boolean {
 
   // Centers
   if (
@@ -276,8 +280,19 @@ export function verifyCustomAlgForCase(
 
   const fc = getOrientationByFrontColor('G', 'Y');
   const solved = createSolvedCube(fc);
-  const inv = invertAlgorithm(tokens.join(' '));
-  const c = applyAlgorithm(inv, solved);
+  const normalizedAlg = tokens.join(' ');
+  const afterSample = applyAlgorithm(normalizedAlg, solved);
+  const afterFc: FaceColors = {
+    U: afterSample[0][4],
+    R: afterSample[1][4],
+    F: afterSample[2][4],
+    D: afterSample[3][4],
+    L: afterSample[4][4],
+    B: afterSample[5][4],
+  };
+  const solvedAfter = createSolvedCube(afterFc);
+  const inv = invertAlgorithm(normalizedAlg);
+  const c = applyAlgorithm(inv, solvedAfter);
 
   // Check centers, cross, and the other 3 F2L slots
   const centersOk =
@@ -365,9 +380,9 @@ export function verifyCustomAlgForCase(
       };
     }
 
-    // Confirm applying the algorithm completes F2L
-    const after = applyAlgorithm(tokens.join(' '), c);
-    if (!isF2lSolved(after, 'G', 'Y')) {
+    // Confirm applying the algorithm completes F2L (allowing whole-cube rotation)
+    const after = applyAlgorithm(normalizedAlg, c);
+    if (!isF2lSolvedForOrientation(after, afterFc)) {
       return { valid: false, detectedBaseEdge: null, reason: 'F2Lが完成しません' };
     }
     return { valid: true, detectedBaseEdge: pos };
