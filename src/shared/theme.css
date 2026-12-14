@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+button:focus {
+  outline: none;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+/* csTimer-inspired UI Themes */
+[data-ui-theme="cstimer-blue"] {
+  --background: #dbe8f6;
+  --card: #f6faff;
+  --foreground: #1e293b;
+  --muted-foreground: #52657a;
+  --border: #b8cde3;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --secondary: #dce9f8;
+  --secondary-foreground: #1e3a5f;
+  --success: #16a34a;
+  --warning: #d97706;
+  --error: #dc2626;
+  --chart-1: #2563eb;
+  --chart-2: #f59e0b;
+  --header-bg: #1e40af;
+  --header-fg: #ffffff;
+  --scramble-bg: #e7f0fa;
+}
+
+[data-ui-theme="cstimer-warm"] {
+  --background: #eee3ce;
+  --card: #fcf8ef;
+  --foreground: #2c241b;
+  --muted-foreground: #6e5f4f;
+  --border: #d4c4a8;
+  --primary: #d97706;
+  --primary-foreground: #ffffff;
+  --secondary: #efe5d2;
+  --secondary-foreground: #4a3518;
+  --success: #15803d;
+  --warning: #b45309;
+  --error: #dc2626;
+  --chart-1: #0284c7;
+  --chart-2: #d97706;
+  --header-bg: #92400e;
+  --header-fg: #ffffff;
+  --scramble-bg: #f4ebd9;
+}
+
+[data-ui-theme="cstimer-dark"] {
+  --background: #0f172a;
+  --card: #1e293b;
+  --foreground: #f1f5f9;
+  --muted-foreground: #94a3b8;
+  --border: #334155;
+  --primary: #38bdf8;
+  --primary-foreground: #0f172a;
+  --secondary: #283548;
+  --secondary-foreground: #e2e8f0;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --error: #f87171;
+  --chart-1: #38bdf8;
+  --chart-2: #fbbf24;
+  --header-bg: #172554;
+  --header-fg: #f8fafc;
+  --scramble-bg: #172234;
+}

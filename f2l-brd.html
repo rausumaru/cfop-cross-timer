@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>F2L BRD コーナー埋まり認識ドリル</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231e40af'/%3E%3Crect x='9' y='9' width='4.5' height='4.5' rx='1' fill='%23feec62'/%3E%3C/svg%3E" />
+</head>
+<body data-ui-theme="cstimer-blue" class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 min-h-screen lg:h-screen lg:overflow-hidden flex flex-col p-2.5 gap-2.5">
+
+  <!-- Top Compact Header -->
+  <header class="shrink-0 bg-[var(--header-bg)] text-[var(--header-fg)] rounded-xl px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 shadow-sm">
+    <div class="flex items-center gap-1.5 shrink-0">
+      <div class="w-5 h-5 rounded-md bg-white/20 text-white flex items-center justify-center font-bold text-[11px]">
+        BRD
+      </div>
+      <h1 class="text-sm font-bold leading-none whitespace-nowrap">F2L BRD ドリル</h1>
+      <nav aria-label="ツール切替" class="flex items-center gap-0.5 bg-white/15 rounded-lg p-0.5 text-[11px] ml-1">
+        <a href="./index.html" class="px-2 py-0.5 rounded-md text-white/90 hover:text-white hover:bg-white/15 transition whitespace-nowrap">Cross</a>
+        <span aria-current="page" class="px-2 py-0.5 rounded-md bg-white text-[var(--header-bg)] font-semibold whitespace-nowrap">F2L BRD</span>
+      </nav>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-1 text-xs text-[var(--foreground)]">
+      <label class="flex items-center gap-1 bg-[var(--card)] border border-[var(--border)] rounded-md px-1.5 py-1" title="UIテーマ">
+        <span class="text-[var(--muted-foreground)] hidden 2xl:inline">テーマ:</span>
+        <select id="uiThemeSelect" class="bg-transparent font-medium cursor-pointer focus:outline-none">
+          <option value="cstimer-blue" selected>ブルー</option>
+          <option value="cstimer-warm">クリーム</option>
+          <option value="cstimer-dark">ダーク</option>
+        </select>
+      </label>
+
+      <label class="flex items-center gap-1 bg-[var(--card)] border border-[var(--border)] rounded-md px-1.5 py-1" title="練習モード">
+        <span class="text-[var(--muted-foreground)] hidden xl:inline">モード:</span>
+        <select id="practiceModeSelect" class="bg-transparent font-medium cursor-pointer focus:outline-none">
+          <option value="timed" selected>タイマー計測</option>
+          <option value="review">確認練習 (記録なし)</option>
+        </select>
+      </label>
+
+      <button id="uBackToggle" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-md px-1.5 py-1 hover:bg-[var(--secondary)] transition cursor-pointer whitespace-nowrap" title="U層奥側（B・L側面）の細い確認帯の表示切替">
+        U奥帯: ON
+      </button>
+
+      <button id="algEditorToggle" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-md px-1.5 py-1 hover:bg-[var(--secondary)] transition cursor-pointer whitespace-nowrap" title="基本6ケースの基準手順を編集">
+        📝 手順編集
+      </button>
+
+      <button id="colorSettingsToggle" type="button" class="bg-[var(--card)] border border-[var(--border)] rounded-md px-1.5 py-1 hover:bg-[var(--secondary)] transition cursor-pointer whitespace-nowrap" title="キューブの6色をカスタマイズ（Cross Timerと共有）">
+        🎨 色調整
+      </button>
+    </div>
+  </header>
+
+  <!-- Main 2-Column Workspace -->
+  <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-2.5">
+
+    <!-- Left Sidebar: 2x2 Stats Grid + History Table -->
+    <aside class="w-full lg:w-[340px] shrink-0 flex flex-col gap-2.5 min-h-0">
+      <!-- 2x2 Stats Card -->
+      <section class="shrink-0 bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5 shadow-sm space-y-1.5">
+        <div class="flex items-center justify-between gap-1">
+          <h2 class="text-xs font-semibold leading-tight">統計</h2>
+          <span class="text-[10px] text-[var(--muted-foreground)]">D面黄 / 4色×6ケース×4AUF</span>
+        </div>
+        <div id="statsGrid" class="grid grid-cols-2 gap-1.5 text-center">
+          <!-- Populated dynamically -->
+        </div>
+      </section>
+
+      <!-- History Table -->
+      <section class="flex-1 min-h-[220px] lg:min-h-0 bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5 flex flex-col shadow-sm">
+        <div class="shrink-0 flex items-center justify-between mb-1.5">
+          <h2 class="text-xs font-semibold">試行履歴 <span class="text-[10px] font-normal text-[var(--muted-foreground)]">(行クリックで詳細)</span></h2>
+          <button id="clearHistoryBtn" type="button" class="text-[11px] px-2 py-0.5 rounded border border-[var(--border)] text-[var(--error)] hover:bg-[var(--secondary)] transition cursor-pointer">
+            リセット
+          </button>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto border border-[var(--border)] rounded-lg">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead class="bg-[var(--background)] text-[var(--muted-foreground)] sticky top-0 text-[11px]">
+              <tr>
+                <th class="py-1.5 px-2 font-medium">#</th>
+                <th class="py-1.5 px-1.5 font-medium">Time</th>
+                <th class="py-1.5 px-1.5 font-medium">Ao12</th>
+                <th class="py-1.5 px-1.5 font-medium">ケース</th>
+                <th class="py-1.5 px-1.5 font-medium text-right">操作</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody" class="divide-y divide-[var(--border)]">
+              <tr>
+                <td colspan="5" class="py-6 text-center text-[var(--muted-foreground)]">まだ記録がありません</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Right Main Panel: Hero 3D Drill Stage + 3-Tab Chart -->
+    <main class="flex-1 min-w-0 min-h-0 flex flex-col gap-2.5">
+
+      <!-- Top Hero Drill Stage -->
+      <section id="drillStage" class="flex-[1.08] min-h-[250px] bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-5 select-none shadow-sm cursor-pointer">
+        <!-- Fixed-size 3D SVG Cube -->
+        <div class="w-[216px] h-[216px] sm:w-[236px] sm:h-[236px] shrink-0 flex items-center justify-center">
+          <svg id="cube3dSvg" viewBox="-124 -124 252 252" class="w-full h-full block" role="img" aria-label="F2L BRD 3Dキューブ局面"></svg>
+        </div>
+
+        <!-- Right Readout + Answer Box -->
+        <div class="flex-1 min-w-0 w-full max-w-[480px] flex flex-col justify-center gap-2">
+          <!-- Status Line -->
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span id="stateLabel" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)]">
+                待機中
+              </span>
+              <span id="patternContextBadge" class="text-[11px] text-[var(--muted-foreground)] font-medium">
+                全96パターン
+              </span>
+            </div>
+            <span class="text-[10px] text-[var(--muted-foreground)]">
+              周辺グレー / D面黄固定
+            </span>
+          </div>
+
+          <!-- Timed Readout -->
+          <div id="timedReadout" class="flex flex-wrap items-center justify-between gap-2">
+            <div id="timerDisplay" class="font-mono tabular-nums text-4xl sm:text-5xl font-bold tracking-tight leading-none">
+              0.00
+            </div>
+            <div id="quickActions" class="flex items-center gap-1.5 opacity-0 pointer-events-none transition-opacity">
+              <button id="btnDnf" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] hover:bg-[var(--secondary)] cursor-pointer font-medium">
+                DNF (D)
+              </button>
+              <button id="btnDeleteLast" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--error)] hover:bg-[var(--secondary)] cursor-pointer font-medium">
+                削除 (Del)
+              </button>
+            </div>
+          </div>
+
+          <!-- Review Mode Controls -->
+          <div id="reviewControls" class="hidden flex flex-wrap items-center gap-2">
+            <button id="reviewRevealBtn" type="button" class="text-xs px-3 py-1.5 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] font-semibold hover:opacity-90 transition cursor-pointer">
+              答えを表示 (A / Space)
+            </button>
+            <button id="reviewNextBtn" type="button" class="text-xs px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 transition cursor-pointer shadow-sm">
+              次の局面 (Enter / N)
+            </button>
+          </div>
+
+          <!-- Fixed-Height Answer Reveal Box -->
+          <div id="answerBox" class="min-h-[112px] rounded-xl border border-[var(--border)] bg-[var(--background)]/75 px-3 py-2 flex flex-col justify-center gap-1.5 select-text cursor-default">
+            <!-- Populated dynamically -->
+          </div>
+
+          <!-- Key Hint -->
+          <p id="drillHint" class="text-[11px] text-[var(--muted-foreground)] leading-tight">
+            Space を押して離すと出題・計測開始（画面タップも可）
+          </p>
+        </div>
+      </section>
+
+      <!-- Bottom 3-Tab Chart Card -->
+      <section class="flex-1 min-h-[205px] lg:max-h-[300px] bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5 flex flex-col shadow-sm">
+        <div class="shrink-0 flex flex-wrap items-center justify-between mb-1.5 gap-1.5">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <h2 class="text-xs font-semibold">グラフ</h2>
+            <div id="chartViewTabs" class="flex flex-wrap items-center gap-0.5 bg-[var(--background)] border border-[var(--border)] rounded-md p-0.5 text-[11px]">
+              <button data-chart-view="ao" type="button" class="px-2 py-0.5 rounded font-medium cursor-pointer transition">Ao推移</button>
+              <button data-chart-view="breakdown" type="button" class="px-2 py-0.5 rounded font-medium cursor-pointer transition">内訳分析</button>
+              <button data-chart-view="dist" type="button" class="px-2 py-0.5 rounded font-medium cursor-pointer transition">タイム分布</button>
+            </div>
+            <div id="breakdownAxisTabs" class="hidden flex items-center gap-0.5 bg-[var(--background)] border border-[var(--border)] rounded-md p-0.5 text-[11px]">
+              <button data-breakdown-axis="case" type="button" class="px-2 py-0.5 rounded font-medium cursor-pointer transition">6ケース</button>
+              <button data-breakdown-axis="front" type="button" class="px-2 py-0.5 rounded font-medium cursor-pointer transition">正面4色</button>
+              <button data-breakdown-axis="edge" type="button" class="px-2 py-0.5 rounded font-medium cursor-pointer transition">エッジ4箇所</button>
+            </div>
+          </div>
+          <span id="chartLegend" class="text-[11px] font-medium flex flex-wrap items-center gap-1.5"></span>
+        </div>
+        <div class="flex-1 min-h-[160px] flex items-center justify-center">
+          <svg id="trendChart" viewBox="0 0 640 185" class="w-full h-full overflow-visible"></svg>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Algorithm Editor Modal -->
+  <div id="algEditorModal" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 w-full max-w-2xl max-h-[90vh] overflow-y-auto space-y-3 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+        <div>
+          <h2 class="text-sm font-semibold">基本6ケース 基準手順の編集</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">出題されたエッジ位置に応じて、必要な先頭AUF（U / U' / U2）を自動合成します（対応記法: U R F D L B / 2層 f r u 等 / x y z / M E S）</p>
+        </div>
+        <button id="closeAlgEditorBtn" type="button" class="px-2.5 py-1 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] text-xs hover:opacity-85 transition cursor-pointer">
+          閉じる
+        </button>
+      </div>
+
+      <div id="algEditorList" class="space-y-2">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div id="algEditorError" class="hidden text-xs text-[var(--error)] font-medium bg-[var(--background)] border border-[var(--error)]/40 rounded-lg px-2.5 py-1.5"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-xs">
+        <button id="resetAllAlgsBtn" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] transition cursor-pointer">
+          すべて初期手順に戻す
+        </button>
+        <div class="flex items-center gap-2">
+          <button id="cancelAlgsBtn" type="button" class="px-3 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] transition cursor-pointer">
+            キャンセル
+          </button>
+          <button id="saveAlgsBtn" type="button" class="px-3 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 transition cursor-pointer">
+            保存して閉じる
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Color Palette Customizer Modal (shares cfop_cross_timer_colors_v1) -->
+  <div id="colorSettingsPanel" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 w-full max-w-3xl max-h-[90vh] overflow-y-auto space-y-3 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+        <div>
+          <h2 class="text-sm font-semibold">カラー調整（Cross Timer と共有）</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">調整したい面を選んでスライダー・プリセット・HEXコードで色を指定できます</p>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <button id="resetColorsBtn" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)] transition cursor-pointer">
+            デフォルトに戻す
+          </button>
+          <button id="closeColorsBtn" type="button" class="px-2.5 py-1 rounded bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-85 transition cursor-pointer">
+            閉じる
+          </button>
+        </div>
+      </div>
+
+      <div class="flex flex-col md:flex-row items-stretch justify-between gap-4">
+        <div class="flex-1 space-y-3">
+          <div id="colorInputsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+
+          <div class="bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 space-y-2.5">
+            <div class="flex items-center justify-between text-xs">
+              <div class="flex items-center gap-2">
+                <span id="activeColorSwatch" class="w-4 h-4 rounded border border-[var(--border)] inline-block"></span>
+                <span class="font-medium">編集中: <span id="activeColorLabel" class="text-[var(--primary)]"></span></span>
+              </div>
+              <span id="activeColorHexBadge" class="font-mono text-[var(--muted-foreground)]"></span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <label class="flex flex-col gap-1">
+                <span class="flex justify-between text-[var(--muted-foreground)]"><span>色相 (H)</span><span id="hslHVal" class="font-mono">0°</span></span>
+                <input id="hslH" type="range" min="0" max="360" value="0" class="w-full accent-[var(--primary)] cursor-pointer" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="flex justify-between text-[var(--muted-foreground)]"><span>彩度 (S)</span><span id="hslSVal" class="font-mono">0%</span></span>
+                <input id="hslS" type="range" min="0" max="100" value="0" class="w-full accent-[var(--primary)] cursor-pointer" />
+              </label>
+              <label class="flex flex-col gap-1">
+                <span class="flex justify-between text-[var(--muted-foreground)]"><span>明るさ (L)</span><span id="hslLVal" class="font-mono">100%</span></span>
+                <input id="hslL" type="range" min="0" max="100" value="100" class="w-full accent-[var(--primary)] cursor-pointer" />
+              </label>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 pt-1">
+              <span class="text-[11px] text-[var(--muted-foreground)] mr-1">よく使う色:</span>
+              <div id="presetSwatches" class="flex flex-wrap gap-1.5"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="shrink-0 flex flex-col items-center justify-center gap-1.5 bg-[var(--background)] border border-[var(--border)] rounded-lg p-3">
+          <span class="text-xs font-medium text-[var(--muted-foreground)]">サンプル表示（D向き・EO良 / BRD帯表示）</span>
+          <svg id="sampleCube3dSvg" viewBox="-124 -124 252 252" class="w-[176px] h-[176px] block"></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/f2l-brd/main.ts"></script>
+</body>
+</html>

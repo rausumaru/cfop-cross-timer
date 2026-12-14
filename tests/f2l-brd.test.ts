@@ -1,0 +1,189 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  ALL_96_PATTERNS,
+  BASE_CASES,
+  BASE_CASE_MAP,
+  DEFAULT_ALGS,
+  buildPatternCubeState,
+  createMaskedStickers,
+  isF2lSolved,
+  synthesizeSolutionAlg,
+  verifyCustomAlgForCase,
+} from '../src/f2l-brd/cases';
+import { loadSettings, saveAlgs, saveSettings, saveSolves } from '../src/f2l-brd/storage';
+import { applyAlgorithm, getOrientationByFrontColor } from '../src/shared/cube';
+
+const originalWindow = globalThis.window;
+
+afterEach(() => {
+  if (originalWindow === undefined) {
+    // @ts-expect-error restore missing window in node env
+    delete globalThis.window;
+  } else {
+    globalThis.window = originalWindow;
+  }
+});
+
+describe('F2L BRD 96-pattern domain', () => {
+  it('generates exactly 96 unique patterns (6 cases x 4 edge positions x 4 front colors)', () => {
+    expect(ALL_96_PATTERNS).toHaveLength(96);
+    const ids = new Set(ALL_96_PATTERNS.map((p) => p.patternId));
+    expect(ids.size).toBe(96);
+  });
+
+  it('builds valid F2L-ready states and solves F2L cleanly for all 96 patterns', () => {
+    const uEdgeCoords = {
+      UF: [7, 2, 1],
+      UR: [5, 1, 1],
+      UB: [1, 5, 1],
+      UL: [3, 4, 1],
+    } as const;
+
+    for (const pattern of ALL_96_PATTERNS) {
+      const cube = buildPatternCubeState(pattern);
+      const fc = getOrientationByFrontColor(pattern.frontColor, pattern.crossColor);
+      const baseCase = BASE_CASE_MAP[pattern.caseId];
+
+      // 1. Centers intact
+      expect(cube.map((f) => f[4])).toEqual([fc.U, fc.R, fc.F, fc.D, fc.L, fc.B]);
+
+      // 2. Cross intact
+      expect(cube[3][1]).toBe(fc.D);
+      expect(cube[2][7]).toBe(fc.F);
+      expect(cube[3][5]).toBe(fc.D);
+      expect(cube[1][7]).toBe(fc.R);
+      expect(cube[3][7]).toBe(fc.D);
+      expect(cube[5][7]).toBe(fc.B);
+      expect(cube[3][3]).toBe(fc.D);
+      expect(cube[4][7]).toBe(fc.L);
+
+      // 3. Other 3 F2L slots intact (FRD, FLD, BLD)
+      expect([cube[3][2], cube[2][8], cube[1][6], cube[2][5], cube[1][3]]).toEqual([
+        fc.D,
+        fc.F,
+        fc.R,
+        fc.F,
+        fc.R,
+      ]);
+      expect([cube[3][0], cube[2][6], cube[4][8], cube[2][3], cube[4][5]]).toEqual([
+        fc.D,
+        fc.F,
+        fc.L,
+        fc.F,
+        fc.L,
+      ]);
+      expect([cube[3][6], cube[5][8], cube[4][6], cube[5][5], cube[4][3]]).toEqual([
+        fc.D,
+        fc.B,
+        fc.L,
+        fc.B,
+        fc.L,
+      ]);
+
+      // 4. BRD corner orientation matches case
+      if (baseCase.orientation === 'D') {
+        expect([cube[3][8], cube[1][8], cube[5][6]]).toEqual([fc.D, fc.R, fc.B]);
+      } else if (baseCase.orientation === 'R') {
+        expect([cube[3][8], cube[1][8], cube[5][6]]).toEqual([fc.B, fc.D, fc.R]);
+      } else {
+        expect([cube[3][8], cube[1][8], cube[5][6]]).toEqual([fc.R, fc.B, fc.D]);
+      }
+
+      // 5. BR edge is at pattern.edgePos with expected EO
+      const [uIdx, sideFace, sideIdx] = uEdgeCoords[pattern.edgePos];
+      if (baseCase.eo === 'good') {
+        expect(cube[0][uIdx]).toBe(fc.B);
+        expect(cube[sideFace][sideIdx]).toBe(fc.R);
+      } else {
+        expect(cube[0][uIdx]).toBe(fc.R);
+        expect(cube[sideFace][sideIdx]).toBe(fc.B);
+      }
+
+      // 6. Synthesized solution solves all 4 F2L slots + cross + centers
+      const { fullAlg } = synthesizeSolutionAlg(pattern, DEFAULT_ALGS);
+      const solvedAfter = applyAlgorithm(fullAlg, cube);
+      expect(
+        isF2lSolved(solvedAfter, pattern.frontColor, pattern.crossColor),
+        `${pattern.patternId} solved by "${fullAlg}"`
+      ).toBe(true);
+    }
+  });
+
+  it('masks non-relevant stickers to X while keeping centers, cross, BRD corner, and BR edge', () => {
+    const pattern = ALL_96_PATTERNS[0];
+    const cube = buildPatternCubeState(pattern);
+    const masked = createMaskedStickers(cube, pattern, 'masked');
+
+    const nonMaskedCount = masked.flat().filter((c) => c !== 'X').length;
+    // 6 centers + 8 cross edge stickers + 3 BRD corner stickers + 2 BR edge stickers = 19
+    expect(nonMaskedCount).toBe(19);
+    expect(masked[3][8]).toBe(cube[3][8]);
+    expect(masked[1][8]).toBe(cube[1][8]);
+    expect(masked[5][6]).toBe(cube[5][6]);
+
+    const full = createMaskedStickers(cube, pattern, 'full');
+    expect(full.flat().filter((c) => c === 'X')).toHaveLength(0);
+  });
+
+  it('verifies default and custom leading-U algorithms and rejects invalid ones', () => {
+    for (const c of BASE_CASES) {
+      const res = verifyCustomAlgForCase(c.id, DEFAULT_ALGS[c.id]);
+      expect(res.valid).toBe(true);
+      expect(res.detectedBaseEdge).toBe(c.defaultBaseEdge);
+    }
+
+    // Custom alg with leading U moves the base edge from UR to UB
+    const custom = "U R' U' R U R' U' R";
+    const check = verifyCustomAlgForCase('R_good', custom);
+    expect(check.valid).toBe(true);
+    expect(check.detectedBaseEdge).toBe('UB');
+
+    // For pattern at UR, preAuf = U' folds with U into ""
+    const urPattern = ALL_96_PATTERNS.find(
+      (p) => p.caseId === 'R_good' && p.edgePos === 'UR' && p.frontColor === 'G'
+    )!;
+    const synth = synthesizeSolutionAlg(urPattern, {
+      ...DEFAULT_ALGS,
+      R_good: custom,
+    });
+    expect(synth.fullAlg).toBe("R' U' R U R' U' R");
+    const after = applyAlgorithm(synth.fullAlg, buildPatternCubeState(urPattern));
+    expect(isF2lSolved(after, 'G', 'Y')).toBe(true);
+
+    // Rejects broken/mismatched algs
+    expect(verifyCustomAlgForCase('D_good', '').valid).toBe(false);
+    expect(verifyCustomAlgForCase('D_good', 'Q2').valid).toBe(false);
+    expect(verifyCustomAlgForCase('D_good', "R U R'").valid).toBe(false);
+    expect(verifyCustomAlgForCase('D_good', DEFAULT_ALGS.D_bad).valid).toBe(false);
+  });
+
+  it('reads initial uiTheme from Cross Timer settings read-only without mutating Cross keys', () => {
+    const store = new Map<string, string>([
+      ['cfop_cross_timer_settings_v1', JSON.stringify({ uiTheme: 'cstimer-dark', inspectionMode: 'wca' })],
+      ['cfop_cross_timer_solves_v2', JSON.stringify({ 'standard|free|with': [{ id: 1 }] })],
+    ]);
+
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+    // @ts-expect-error minimal window mock for storage test
+    globalThis.window = { localStorage: mockStorage, name: '' };
+
+    const loaded = loadSettings();
+    expect(loaded.uiTheme).toBe('cstimer-dark');
+
+    saveSettings({ ...loaded, uiTheme: 'cstimer-warm' });
+    saveSolves([]);
+    saveAlgs(DEFAULT_ALGS);
+
+    expect(store.get('cfop_cross_timer_settings_v1')).toBe(
+      JSON.stringify({ uiTheme: 'cstimer-dark', inspectionMode: 'wca' })
+    );
+    expect(store.get('cfop_cross_timer_solves_v2')).toBe(
+      JSON.stringify({ 'standard|free|with': [{ id: 1 }] })
+    );
+  });
+});
