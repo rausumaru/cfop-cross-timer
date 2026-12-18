@@ -10,6 +10,7 @@ import {
   getRightColorForFront,
   isF2lSolved,
   isF2lSolvedForOrientation,
+  pickNextPattern,
   splitLeadingAuf,
   synthesizeSolutionAlg,
   verifyCustomAlgForCase,
@@ -284,5 +285,42 @@ describe('F2L BRD 96-pattern domain', () => {
     expect(store.get('cfop_cross_timer_solves_v2')).toBe(
       JSON.stringify({ 'standard|free|with': [{ id: 1 }] })
     );
+  });
+
+  it('excludes the same caseId from consecutive patterns in pickNextPattern', () => {
+    // When prev is null, all 96 patterns are eligible
+    const first = pickNextPattern(null, () => 0);
+    const last = pickNextPattern(null, () => 0.999999);
+    expect(first.patternId).toBe(ALL_96_PATTERNS[0].patternId);
+    expect(last.patternId).toBe(ALL_96_PATTERNS[ALL_96_PATTERNS.length - 1].patternId);
+
+    // For every case, none of the 80 eligible candidates share prev.caseId
+    for (const c of BASE_CASES) {
+      const prev = ALL_96_PATTERNS.find((p) => p.caseId === c.id)!;
+      const seen = new Set<string>();
+      for (let i = 0; i < 80; i++) {
+        const next = pickNextPattern(prev, () => i / 80);
+        expect(next.caseId).not.toBe(prev.caseId);
+        seen.add(next.patternId);
+      }
+      expect(seen.size).toBe(80);
+
+      // Edge rng values (0 and 1) also clamp safely without repeating caseId
+      expect(pickNextPattern(prev, () => 0).caseId).not.toBe(prev.caseId);
+      expect(pickNextPattern(prev, () => 1).caseId).not.toBe(prev.caseId);
+    }
+
+    // Consecutive draws with deterministic LCG never repeat the same caseId
+    let seed = 42;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    let current = pickNextPattern(null, rng);
+    for (let i = 0; i < 200; i++) {
+      const next = pickNextPattern(current, rng);
+      expect(next.caseId).not.toBe(current.caseId);
+      current = next;
+    }
   });
 });

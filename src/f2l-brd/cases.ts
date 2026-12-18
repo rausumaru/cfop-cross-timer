@@ -508,7 +508,7 @@ export function pickNextPattern(
   rng: () => number = Math.random
 ): DrillPattern {
   const candidates = prev
-    ? ALL_96_PATTERNS.filter((p) => p.patternId !== prev.patternId)
+    ? ALL_96_PATTERNS.filter((p) => p.caseId !== prev.caseId)
     : ALL_96_PATTERNS;
   const idx = Math.floor(rng() * candidates.length);
   return candidates[Math.min(candidates.length - 1, Math.max(0, idx))];
